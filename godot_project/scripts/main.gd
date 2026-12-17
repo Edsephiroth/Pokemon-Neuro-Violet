@@ -826,8 +826,9 @@ func _trigger_wild_encounter() -> void:
 	banner_panel.visible = false
 	status_panel.visible = false
 
-	# Start Wild Battle OST IMMEDIATELY as the transition begins!
+	# Start Wild Battle OST slightly BEFORE the visual transition begins!
 	play_bgm("battle_wild", true)
+	await get_tree().create_timer(0.28).timeout
 
 	# Classic Pokemon dramatic strobe flash + horizontal black shutters closing
 	var fl := create_tween()

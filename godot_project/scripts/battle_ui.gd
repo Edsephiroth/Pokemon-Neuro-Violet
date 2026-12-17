@@ -116,23 +116,23 @@ func _build_layout() -> void:
 	bg_rect.texture = load("res://assets/battle/battlebacks/back_tall_grass.png")
 	arena.add_child(bg_rect)
 
-	# Large Enemy Pokemon Sprite (upper center-right, clear of top-right HUD)
+	# Large Enemy Pokemon Sprite (upper-right)
 	enemy_sprite = TextureRect.new()
-	enemy_sprite.anchor_left = 0.44
-	enemy_sprite.anchor_top = 0.14
-	enemy_sprite.anchor_right = 0.78
-	enemy_sprite.anchor_bottom = 0.62
+	enemy_sprite.anchor_left = 0.56
+	enemy_sprite.anchor_top = 0.02
+	enemy_sprite.anchor_right = 0.92
+	enemy_sprite.anchor_bottom = 0.54
 	enemy_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	enemy_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	enemy_sprite.pivot_offset = Vector2(108, 86)
 	arena.add_child(enemy_sprite)
 
-	# Large Player Pokemon Sprite (lower left-center, clear of bottom-left HUD)
+	# Large Player Pokemon Sprite (lower-left)
 	player_sprite = TextureRect.new()
-	player_sprite.anchor_left = 0.16
-	player_sprite.anchor_top = 0.34
-	player_sprite.anchor_right = 0.50
-	player_sprite.anchor_bottom = 0.86
+	player_sprite.anchor_left = 0.04
+	player_sprite.anchor_top = 0.24
+	player_sprite.anchor_right = 0.44
+	player_sprite.anchor_bottom = 0.78
 	player_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	player_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	player_sprite.pivot_offset = Vector2(108, 92)
@@ -160,15 +160,15 @@ func _build_layout() -> void:
 	fx_layer.add_child(ball_sprite)
 
 	# --------------------------------------------------------------
-	# Sword & Shield Enemy HUD Plate (TOP-RIGHT, clean white angled)
+	# Inverted SwSh Enemy HUD Plate (TOP-LEFT, clean white angled)
 	# --------------------------------------------------------------
 	enemy_card = PanelContainer.new()
-	enemy_card.anchor_left = 0.62
-	enemy_card.anchor_top = 0.03
-	enemy_card.anchor_right = 0.99
-	enemy_card.anchor_bottom = 0.17
+	enemy_card.anchor_left = 0.02
+	enemy_card.anchor_top = 0.04
+	enemy_card.anchor_right = 0.42
+	enemy_card.anchor_bottom = 0.19
 	var e_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
-	e_sb.skew = Vector2(-0.18, 0.0)
+	e_sb.skew = Vector2(-0.16, 0.0)
 	enemy_card.add_theme_stylebox_override("panel", e_sb)
 	arena.add_child(enemy_card)
 
@@ -195,14 +195,14 @@ func _build_layout() -> void:
 	ev.add_child(enemy_hp_bar)
 
 	# --------------------------------------------------------------
-	# Sword & Shield Player HUD Plate (BOTTOM-LEFT, clean white angled)
+	# Inverted SwSh Player HUD Plate (MID-RIGHT, cleanly above bottom bar)
 	# --------------------------------------------------------------
 	player_card = PanelContainer.new()
-	player_card.anchor_left = 0.01
-	player_card.anchor_top = 0.77
-	player_card.anchor_right = 0.37
-	player_card.anchor_bottom = 0.97
-	var p_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 5)
+	player_card.anchor_left = 0.56
+	player_card.anchor_top = 0.53
+	player_card.anchor_right = 0.98
+	player_card.anchor_bottom = 0.72
+	var p_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
 	p_sb.skew = Vector2(-0.14, 0.0)
 	player_card.add_theme_stylebox_override("panel", p_sb)
 	arena.add_child(player_card)
@@ -250,25 +250,25 @@ func _build_layout() -> void:
 	p_bot.add_child(player_exp_bar)
 
 	# --------------------------------------------------------------
-	# Sword & Shield Vertical Pill Command Stack (BOTTOM-RIGHT)
+	# Sword & Shield Vertical Pill Command Stack (BOTTOM-LEFT/RIGHT clean)
 	# --------------------------------------------------------------
 	menu_box = VBoxContainer.new()
-	menu_box.anchor_left = 0.62
-	menu_box.anchor_top = 0.44
+	menu_box.anchor_left = 0.56
+	menu_box.anchor_top = 0.73
 	menu_box.anchor_right = 0.98
-	menu_box.anchor_bottom = 0.97
+	menu_box.anchor_bottom = 0.99
 	menu_box.alignment = BoxContainer.ALIGNMENT_END
-	menu_box.add_theme_constant_override("separation", 6)
+	menu_box.add_theme_constant_override("separation", 3)
 	arena.add_child(menu_box)
 
 	# --------------------------------------------------------------
-	# Sword & Shield Dark Translucent Dialogue Banner (BOTTOM-CENTER)
+	# Sword & Shield Dark Translucent Dialogue Banner (BOTTOM-LEFT/WIDE)
 	# --------------------------------------------------------------
 	msg_panel = PanelContainer.new()
-	msg_panel.anchor_left = 0.14
+	msg_panel.anchor_left = 0.02
 	msg_panel.anchor_top = 0.76
-	msg_panel.anchor_right = 0.86
-	msg_panel.anchor_bottom = 0.97
+	msg_panel.anchor_right = 0.98
+	msg_panel.anchor_bottom = 0.98
 	msg_panel.visible = false
 	msg_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	msg_panel.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.10, 0.15, 0.92), Color(0.92, 0.94, 0.98, 0.9), 8, 2, 14, 8))
@@ -732,11 +732,11 @@ func _add_swsh_pill(label_text: String, accent_col: Color, on_press: Callable, d
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.disabled = disabled
-	btn.custom_minimum_size = Vector2(0, 34)
+	btn.custom_minimum_size = Vector2(0, 22)
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if ds_font:
 		btn.add_theme_font_override("font", ds_font)
-	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_font_size_override("font_size", 13)
 
 	var base_txt := label_text if right_cap == "" else "%s   [%s]" % [label_text, right_cap]
 	btn.text = "  " + base_txt
@@ -745,14 +745,14 @@ func _add_swsh_pill(label_text: String, accent_col: Color, on_press: Callable, d
 		if selected:
 			btn.text = "> " + base_txt
 			btn.add_theme_color_override("font_color", Color(1, 1, 1))
-			btn.add_theme_stylebox_override("normal", _make_pill(Color(0.06, 0.08, 0.12, 0.96), accent_col, 17, 3, 14, 5))
-			btn.add_theme_stylebox_override("hover", _make_pill(Color(0.10, 0.12, 0.18, 0.98), accent_col, 17, 3, 14, 5))
+			btn.add_theme_stylebox_override("normal", _make_pill(Color(0.06, 0.08, 0.12, 0.96), accent_col, 12, 2, 10, 2))
+			btn.add_theme_stylebox_override("hover", _make_pill(Color(0.10, 0.12, 0.18, 0.98), accent_col, 12, 2, 10, 2))
 		else:
 			btn.text = "  " + base_txt
 			var bg := Color(0.97, 0.98, 1.0, 0.95) if right_cap == "" else accent_col.lightened(0.35)
 			btn.add_theme_color_override("font_color", Color(0.10, 0.12, 0.16))
-			btn.add_theme_stylebox_override("normal", _make_pill(bg, accent_col, 17, 2, 14, 5))
-			btn.add_theme_stylebox_override("hover", _make_pill(bg.lightened(0.05), Color(0.08, 0.10, 0.14), 17, 2, 14, 5))
+			btn.add_theme_stylebox_override("normal", _make_pill(bg, accent_col, 12, 2, 10, 2))
+			btn.add_theme_stylebox_override("hover", _make_pill(bg.lightened(0.05), Color(0.08, 0.10, 0.14), 12, 2, 10, 2))
 
 	btn.mouse_entered.connect(func():
 		cursor_idx = idx
@@ -807,39 +807,70 @@ func _show_menu(kind: String) -> void:
 			_add_swsh_pill(str(it["name"]), col, func(): _use_item(sym_copy), false, "x%d" % qty)
 		_add_swsh_pill("Voltar", Color(0.45, 0.52, 0.62), func(): _show_menu("main"))
 	elif kind == "party":
+		# Sword & Shield Cyan Party Screen with Pokemon Sprite + White Pill + Green HP Bar (HUD_SS_3.jpg)
 		for i in range(party.size()):
 			var m: PokemonInstance = party[i]
 			var idx := i
 			var disabled := (m == player_mon or m.is_fainted())
-			var row := Button.new()
-			row.focus_mode = Control.FOCUS_NONE
-			row.custom_minimum_size = Vector2(0, 38)
-			row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			if ds_font:
-				row.add_theme_font_override("font", ds_font)
-			row.add_theme_font_size_override("font_size", 15)
+			var card := PanelContainer.new()
+			card.custom_minimum_size = Vector2(0, 42)
+			card.mouse_filter = Control.MOUSE_FILTER_STOP
+			var hrow := HBoxContainer.new()
+			hrow.add_theme_constant_override("separation", 10)
+			card.add_child(hrow)
+
+			var icon := TextureRect.new()
+			icon.texture = load(m.get_sprite_path(false))
+			icon.custom_minimum_size = Vector2(38, 38)
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			hrow.add_child(icon)
+
+			var info_v := VBoxContainer.new()
+			info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info_v.add_theme_constant_override("separation", 2)
+			hrow.add_child(info_v)
+
 			var act := " [ATIVO]" if m == player_mon else ""
 			var st := (" [" + m.get_display_status() + "]") if m.get_display_status() != "" else ""
-			var label_txt := "%s  Nv.%d%s%s   %d/%d HP" % [m.nickname, m.level, act, st, m.hp, m.max_hp]
+			var nm_lbl := _ds_label("%s%s%s   Nv.%d" % [m.nickname, act, st, m.level], 14, Color(0.10, 0.14, 0.20))
+			info_v.add_child(nm_lbl)
+
+			var hp_b := ProgressBar.new()
+			hp_b.custom_minimum_size = Vector2(0, 8)
+			hp_b.show_percentage = false
+			hp_b.add_theme_stylebox_override("background", _make_pill(Color(0.24, 0.26, 0.30), Color(0.24, 0.26, 0.30), 2, 0, 0, 0))
+			_update_hp_bar(hp_b, m.hp, m.max_hp, false)
+			info_v.add_child(hp_b)
+
+			var right_badge := PanelContainer.new()
+			right_badge.add_theme_stylebox_override("panel", _make_pill(Color(0.06, 0.42, 0.64), Color(0.06, 0.42, 0.64), 6, 0, 8, 2))
+			right_badge.add_child(_ds_label("%d/%d\n%s" % [m.hp, m.max_hp, "/".join(m.types).to_upper()], 11, Color(1, 1, 1)))
+			hrow.add_child(right_badge)
+
 			var cb := func():
 				if not disabled:
 					party_overlay.visible = false
 					_switch_to(idx)
 			var sfn := func(selected: bool):
-				row.text = ("> " if selected else "  ") + label_txt
 				if selected:
-					row.add_theme_color_override("font_color", Color(1, 1, 1))
-					row.add_theme_stylebox_override("normal", _make_pill(Color(0.08, 0.12, 0.18, 0.96), Color(1, 1, 1), 18, 3, 14, 5))
+					nm_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+					card.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.12, 0.18, 0.96), Color(1, 1, 1), 20, 3, 12, 3))
 				else:
-					row.add_theme_color_override("font_color", Color(0.10, 0.14, 0.20))
-					row.add_theme_stylebox_override("normal", _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.16, 0.78, 0.36), 18, 2, 14, 5))
-			row.mouse_entered.connect(func():
+					nm_lbl.add_theme_color_override("font_color", Color(0.10, 0.14, 0.20))
+					card.add_theme_stylebox_override("panel", _make_pill(Color(0.98, 0.99, 1.0, 0.98), Color(0.12, 0.72, 0.92), 20, 2, 12, 3))
+			card.mouse_entered.connect(func():
 				cursor_idx = idx
 				_apply_cursor_styles()
 			)
-			row.pressed.connect(cb)
-			party_list_box.add_child(row)
-			menu_items.append({"btn": row, "callback": cb, "disabled": disabled, "style_fn": sfn})
+			card.gui_input.connect(func(ev_in: InputEvent):
+				if (ev_in is InputEventMouseButton and ev_in.pressed) or (ev_in is InputEventScreenTouch and ev_in.pressed):
+					cursor_idx = idx
+					_apply_cursor_styles()
+					cb.call()
+			)
+			party_list_box.add_child(card)
+			menu_items.append({"btn": card, "callback": cb, "disabled": disabled, "style_fn": sfn})
 
 		# Summary & Back pill buttons on SwSh Party overlay
 		var sum_idx := menu_items.size()

@@ -52,38 +52,38 @@ func _lbl(txt: String, sz: int, col: Color) -> Label:
 func _build_layout() -> void:
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.11, 0.16, 0.24, 0.96)
+	bg.color = Color(0.08, 0.64, 0.88, 0.98)
 	add_child(bg)
 
-	# Top Gen 4/5 header bar
+	# Top SwSh header bar
 	var header := PanelContainer.new()
 	header.anchor_left = 0.0
 	header.anchor_top = 0.0
 	header.anchor_right = 1.0
 	header.anchor_bottom = 0.13
-	header.add_theme_stylebox_override("panel", _box(Color(0.16, 0.28, 0.46, 1.0), Color(0.55, 0.78, 1.0), 0, 2))
+	header.add_theme_stylebox_override("panel", _box(Color(0.06, 0.24, 0.42, 1.0), Color(0.45, 0.88, 1.0), 0, 2))
 	add_child(header)
 
 	var hrow := HBoxContainer.new()
 	header.add_child(hrow)
-	var title := _lbl("SUMARIO POKEMON", 18, Color(0.98, 0.99, 1.0))
+	var title := _lbl("POKEMON — TIME & SUMARIO", 18, Color(0.98, 0.99, 1.0))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hrow.add_child(title)
 
 	var close_btn := Button.new()
-	close_btn.text = "Fechar [X]"
+	close_btn.text = "Fechar [Esc]"
 	close_btn.focus_mode = Control.FOCUS_NONE
 	if ds_font:
 		close_btn.add_theme_font_override("font", ds_font)
 	close_btn.add_theme_font_size_override("font_size", 14)
-	close_btn.add_theme_stylebox_override("normal", _box(Color(0.75, 0.22, 0.26), Color(1, 1, 1, 0.8), 6, 1))
+	close_btn.add_theme_stylebox_override("normal", _box(Color(0.84, 0.20, 0.28), Color(1, 1, 1, 0.9), 12, 1))
 	close_btn.pressed.connect(func():
 		visible = false
 		closed.emit()
 	)
 	hrow.add_child(close_btn)
 
-	# Body split: Party list (left 34%) | Summary card (right 66%)
+	# Body split: SwSh White Pill Party list (left 40%) | Summary card (right 60%)
 	var body := HBoxContainer.new()
 	body.anchor_left = 0.02
 	body.anchor_top = 0.15
@@ -92,20 +92,20 @@ func _build_layout() -> void:
 	body.add_theme_constant_override("separation", 8)
 	add_child(body)
 
-	var left_panel := PanelContainer.new()
-	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_panel.size_flags_stretch_ratio = 0.34
-	left_panel.add_theme_stylebox_override("panel", _box(Color(0.14, 0.2, 0.3, 0.98), Color(0.45, 0.62, 0.85), 8, 2))
-	body.add_child(left_panel)
+	var left_scroll := ScrollContainer.new()
+	left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_scroll.size_flags_stretch_ratio = 0.40
+	body.add_child(left_scroll)
 
 	list_box = VBoxContainer.new()
-	list_box.add_theme_constant_override("separation", 5)
-	left_panel.add_child(list_box)
+	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_box.add_theme_constant_override("separation", 6)
+	left_scroll.add_child(list_box)
 
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_panel.size_flags_stretch_ratio = 0.66
-	right_panel.add_theme_stylebox_override("panel", _box(Color(0.95, 0.96, 0.98, 0.99), Color(0.24, 0.34, 0.52), 8, 3))
+	right_panel.size_flags_stretch_ratio = 0.60
+	right_panel.add_theme_stylebox_override("panel", _box(Color(0.98, 0.99, 1.0, 0.99), Color(0.10, 0.18, 0.28), 12, 3))
 	body.add_child(right_panel)
 
 	var rv := VBoxContainer.new()
@@ -119,7 +119,7 @@ func _build_layout() -> void:
 	# Left half of card: Sprite + Types + Nature + Ability
 	var left_card := VBoxContainer.new()
 	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_card.size_flags_stretch_ratio = 0.45
+	left_card.size_flags_stretch_ratio = 0.44
 	top_info.add_child(left_card)
 
 	detail_title = _lbl("#001 Bulbasaur Nv.5", 16, Color(0.1, 0.14, 0.22))
@@ -144,7 +144,7 @@ func _build_layout() -> void:
 	# Right half of card: Stats (IV/EV) + EXP + Moves
 	var right_card := VBoxContainer.new()
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_card.size_flags_stretch_ratio = 0.55
+	right_card.size_flags_stretch_ratio = 0.56
 	top_info.add_child(right_card)
 
 	detail_stats = _lbl("", 13, Color(0.12, 0.14, 0.2))
@@ -192,22 +192,52 @@ func _refresh() -> void:
 	for i in range(party.size()):
 		var m: PokemonInstance = party[i]
 		var is_sel := (i == selected_idx)
-		var b := Button.new()
+		var card := PanelContainer.new()
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.add_theme_stylebox_override("panel", _box(Color(0.08, 0.12, 0.18, 0.96) if is_sel else Color(0.98, 0.99, 1.0, 0.98), Color(1, 1, 1) if is_sel else Color(0.12, 0.72, 0.92), 18, 3 if is_sel else 2))
+
+		var hrow := HBoxContainer.new()
+		hrow.add_theme_constant_override("separation", 8)
+		card.add_child(hrow)
+
+		var icon := TextureRect.new()
+		icon.texture = load(m.get_sprite_path(false))
+		icon.custom_minimum_size = Vector2(36, 36)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hrow.add_child(icon)
+
+		var iv := VBoxContainer.new()
+		iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		iv.add_theme_constant_override("separation", 2)
+		hrow.add_child(iv)
+
 		var sh := " *" if m.shiny else ""
 		var st := (" [" + m.get_display_status() + "]") if m.get_display_status() != "" else ""
-		b.text = "%s%s Nv.%d%s\n%d/%d HP" % [m.nickname, sh, m.level, st, m.hp, m.max_hp]
-		b.focus_mode = Control.FOCUS_NONE
-		if ds_font:
-			b.add_theme_font_override("font", ds_font)
-		b.add_theme_font_size_override("font_size", 13)
-		var bg_col := Color(0.24, 0.48, 0.78) if is_sel else Color(0.18, 0.26, 0.38)
-		b.add_theme_stylebox_override("normal", _box(bg_col, Color(0.85, 0.92, 1.0) if is_sel else Color(0.45, 0.55, 0.7), 6, 2 if is_sel else 1))
+		iv.add_child(_lbl("%s%s  Nv.%d%s" % [m.nickname, sh, m.level, st], 13, Color(1, 1, 1) if is_sel else Color(0.10, 0.14, 0.20)))
+
+		var hp_bar := ProgressBar.new()
+		hp_bar.custom_minimum_size = Vector2(0, 7)
+		hp_bar.max_value = maxf(1.0, float(m.max_hp))
+		hp_bar.value = float(m.hp)
+		hp_bar.show_percentage = false
+		var ratio := float(m.hp) / maxf(1.0, float(m.max_hp))
+		var hcol := Color(0.16, 0.86, 0.30) if ratio > 0.5 else (Color(0.96, 0.78, 0.14) if ratio > 0.2 else Color(0.92, 0.22, 0.22))
+		var hfill := StyleBoxFlat.new()
+		hfill.bg_color = hcol
+		hfill.set_corner_radius_all(2)
+		hp_bar.add_theme_stylebox_override("fill", hfill)
+		iv.add_child(hp_bar)
+
+		iv.add_child(_lbl("%d/%d HP" % [m.hp, m.max_hp], 11, Color(0.82, 0.92, 1.0) if is_sel else Color(0.24, 0.30, 0.40)))
+
 		var idx := i
-		b.pressed.connect(func():
-			selected_idx = idx
-			_refresh()
+		card.gui_input.connect(func(ev_in: InputEvent):
+			if (ev_in is InputEventMouseButton and ev_in.pressed) or (ev_in is InputEventScreenTouch and ev_in.pressed):
+				selected_idx = idx
+				_refresh()
 		)
-		list_box.add_child(b)
+		list_box.add_child(card)
 
 	if party.is_empty():
 		return
