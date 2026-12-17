@@ -3,6 +3,8 @@ extends Node2D
 const TILE_SIZE := 32
 const WALK_DURATION := 0.21
 const RUN_DURATION := 0.12
+const CHAR_SCALE := Vector2(1.35, 1.35)
+const CHAR_OFFSET := Vector2(-5.5, -14.0)
 
 # PSDK passage bitmask: 1=Down, 2=Left, 4=Right, 8=Up, 15=All
 const DIR_INFO := {
@@ -11,6 +13,15 @@ const DIR_INFO := {
 	"right": {"vec": Vector2i(1, 0),  "row": 2, "out_bit": 4, "in_bit": 2, "opp": "left"},
 	"up":    {"vec": Vector2i(0, -1), "row": 3, "out_bit": 8, "in_bit": 1, "opp": "down"},
 }
+
+const WILD_POOL := [
+	{"id": "pidgey", "min_lv": 2, "max_lv": 4, "weight": 30},
+	{"id": "rattata", "min_lv": 2, "max_lv": 4, "weight": 30},
+	{"id": "caterpie", "min_lv": 2, "max_lv": 4, "weight": 15},
+	{"id": "weedle", "min_lv": 2, "max_lv": 4, "weight": 10},
+	{"id": "pikachu", "min_lv": 3, "max_lv": 5, "weight": 10},
+	{"id": "eevee", "min_lv": 4, "max_lv": 5, "weight": 5},
+]
 
 var map_data: Dictionary = {}
 var map_w: int = 0
@@ -36,6 +47,13 @@ var move_t: float = 0.0
 var move_duration: float = WALK_DURATION
 var step_parity: int = 0
 
+# Party, Bag & Battle state
+var party: Array = []
+var bag: Dictionary = {}
+var in_battle: bool = false
+var battle_ui: BattleUI
+var overworld_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
 # Dialogue state
 var dialogue_active: bool = false
 var dialogue_lines: Array = []
@@ -57,9 +75,28 @@ var dialogue_hint: Label
 
 
 func _ready() -> void:
+	overworld_rng.randomize()
+	BattleDB.ensure_loaded()
+	_init_starter_team()
 	_build_world_nodes()
 	_build_ui()
 	load_map("pallet_town")
+
+
+func _init_starter_team() -> void:
+	party = [
+		PokemonInstance.create("bulbasaur", 5, false, overworld_rng),
+		PokemonInstance.create("charmander", 5, false, overworld_rng),
+		PokemonInstance.create("squirtle", 5, false, overworld_rng),
+	]
+	bag = {
+		"poke_ball": 10,
+		"great_ball": 5,
+		"ultra_ball": 3,
+		"master_ball": 1,
+		"potion": 5,
+		"full_heal": 3,
+	}
 
 
 func _build_world_nodes() -> void:
@@ -82,7 +119,8 @@ func _build_world_nodes() -> void:
 	player_sprite.hframes = 4
 	player_sprite.vframes = 4
 	player_sprite.centered = false
-	player_sprite.offset = Vector2(0, -6)
+	player_sprite.scale = CHAR_SCALE
+	player_sprite.offset = CHAR_OFFSET
 	player_node.add_child(player_sprite)
 
 	camera = Camera2D.new()
@@ -111,7 +149,7 @@ func _build_ui() -> void:
 	add_child(ui_layer)
 
 	var root_ui := Control.new()
-	root_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root_ui)
 
@@ -215,6 +253,29 @@ func _build_ui() -> void:
 	btn_a.pressed.connect(func(): _handle_interact())
 	actions.add_child(btn_a)
 
+	# Quick Wild Battle test button (top-right, below status bar)
+	var btn_battle := Button.new()
+	btn_battle.text = "Batalha!"
+	btn_battle.focus_mode = Control.FOCUS_NONE
+	btn_battle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_battle.offset_left = -98
+	btn_battle.offset_right = -12
+	btn_battle.offset_top = 48
+	btn_battle.offset_bottom = 76
+	btn_battle.add_theme_font_size_override("font_size", 11)
+	btn_battle.add_theme_stylebox_override("normal", _make_style(Color(0.76, 0.2, 0.24, 0.92), Color(1, 0.9, 0.7, 0.9), 6, 1))
+	btn_battle.add_theme_stylebox_override("hover", _make_style(Color(0.88, 0.28, 0.32, 0.98), Color(1, 1, 1, 1.0), 6, 1))
+	btn_battle.pressed.connect(func():
+		if not in_battle and not dialogue_active:
+			_trigger_wild_encounter()
+	)
+	touch_pad_root.add_child(btn_battle)
+
+	# Battle UI overlay
+	battle_ui = BattleUI.new()
+	battle_ui.battle_finished.connect(_on_battle_finished)
+	root_ui.add_child(battle_ui)
+
 
 func _add_dir_btn(parent: Control, label: String, dir_key: String, pos: Vector2, sz: Vector2) -> void:
 	var b := Button.new()
@@ -281,13 +342,15 @@ func load_map(map_id: String) -> void:
 		sp.hframes = 4
 		sp.vframes = 4
 		sp.centered = false
-		sp.offset = Vector2(0, -6)
+		sp.scale = CHAR_SCALE
+		sp.offset = CHAR_OFFSET
 		sp.z_index = 5
 		sp.position = Vector2(gx * TILE_SIZE, gy * TILE_SIZE)
 		var ndir: String = npc.get("dir", "down")
 		sp.frame = DIR_INFO[ndir]["row"] * 4
 		add_child(sp)
 		npc_nodes[pos_key] = {
+			"id": str(npc.get("id", "")),
 			"node": sp,
 			"lines": npc.get("lines", []),
 			"dir": ndir,
@@ -312,11 +375,15 @@ func _set_player_frame(col: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if in_battle:
+		return
 	if event.is_action_pressed("interact"):
 		_handle_interact()
 
 
 func _handle_interact() -> void:
+	if in_battle:
+		return
 	if dialogue_active:
 		dialogue_index += 1
 		if dialogue_index >= dialogue_lines.size():
@@ -335,7 +402,12 @@ func _handle_interact() -> void:
 		var npc_entry: Dictionary = npc_nodes[target]
 		var opp: String = DIR_INFO[player_dir]["opp"]
 		npc_entry["node"].frame = DIR_INFO[opp]["row"] * 4
-		_start_dialogue(npc_entry["lines"])
+		var lines: Array = npc_entry["lines"].duplicate()
+		if npc_entry.get("id", "") == "prof_oak":
+			for m in party:
+				m.heal_full()
+			lines.append("Seus Pokemon foram totalmente curados pelo Prof. Carvalho!")
+		_start_dialogue(lines)
 	elif interactable_map.has(target):
 		_start_dialogue(interactable_map[target])
 
@@ -382,7 +454,7 @@ func _can_move(from_cell: Vector2i, dir_key: String) -> bool:
 
 
 func _process(delta: float) -> void:
-	if dialogue_active:
+	if dialogue_active or in_battle:
 		return
 
 	if is_moving:
@@ -418,6 +490,40 @@ func _process(delta: float) -> void:
 func _on_step_finished() -> void:
 	var tag: int = int(systemtags[player_grid.y][player_grid.x])
 	if tag == 5 or tag == 6:
-		status_label.text = "Grama Alta! (Encontros na Fase 3)"
+		status_label.text = "Grama Alta! Cuidado com Pokemon selvagens!"
+		if overworld_rng.randf() < 0.22:
+			_trigger_wild_encounter()
 	else:
-		status_label.text = "WASD/Setas • Z/Espaço: A • X: Correr"
+		status_label.text = "WASD/Setas • Z/Espaco: A • X: Correr"
+
+
+func _pick_wild_mon() -> PokemonInstance:
+	var total_w := 0
+	for e in WILD_POOL:
+		total_w += int(e["weight"])
+	var roll := overworld_rng.randi_range(1, total_w)
+	var acc := 0
+	for e in WILD_POOL:
+		acc += int(e["weight"])
+		if roll <= acc:
+			var lv := overworld_rng.randi_range(int(e["min_lv"]), int(e["max_lv"]))
+			return PokemonInstance.create(str(e["id"]), lv, false, overworld_rng)
+	return PokemonInstance.create("pidgey", 3, false, overworld_rng)
+
+
+func _trigger_wild_encounter() -> void:
+	in_battle = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_run = false
+	touch_pad_root.visible = false
+	banner_panel.visible = false
+	var wild_mon := _pick_wild_mon()
+	battle_ui.start_wild_battle(party, bag, wild_mon)
+
+
+func _on_battle_finished(_result: String) -> void:
+	in_battle = false
+	touch_pad_root.visible = true
+	banner_panel.visible = true
+	status_label.text = "Time: %d Pokemon | WASD/Setas" % party.size()
+
