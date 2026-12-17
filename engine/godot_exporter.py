@@ -41,10 +41,33 @@ def export_tmx_to_godot(
     ground_img = Image.new("RGBA", (width * tw, height * th), (0, 0, 0, 255))
     overhead_img = Image.new("RGBA", (width * tw, height * th), (0, 0, 0, 0))
 
+    # Parse <animation> definitions from any referenced TSX tileset
+    # Key: (tileset_name, base_local_id) -> list of frame local_ids
+    anim_defs: Dict[tuple, List[int]] = {}
+    tmx_dir = os.path.dirname(os.path.abspath(tmx_path))
+    for ts_el in root.findall("tileset"):
+        source = ts_el.attrib.get("source")
+        if not source:
+            continue
+        tsx_path = os.path.normpath(os.path.join(tmx_dir, source))
+        tsx_root = ET.parse(tsx_path).getroot()
+        ts_name = tsx_root.attrib["name"]
+        for t_el in tsx_root.findall("tile"):
+            anim_el = t_el.find("animation")
+            if anim_el is not None:
+                frames = [int(fr.attrib["tileid"]) for fr in anim_el.findall("frame")]
+                if len(frames) > 1:
+                    anim_defs[(ts_name, int(t_el.attrib["id"]))] = frames
+
+    NUM_ANIM_FRAMES = 8
+    anim_imgs = [Image.new("RGBA", (width * tw, height * th), (0, 0, 0, 0)) for _ in range(NUM_ANIM_FRAMES)]
+    has_anim_tiles = False
+
     # Track whether we have passed the Z=1 group marker
     in_overhead = False
 
     def composite_layer(layer_el: ET.Element, target: Image.Image) -> None:
+        nonlocal has_anim_tiles
         data_el = layer_el.find("data")
         if data_el is None or data_el.attrib.get("encoding") != "csv":
             return
@@ -52,13 +75,34 @@ def export_tmx_to_godot(
         for idx, raw_gid in enumerate(vals):
             if raw_gid == 0:
                 continue
+            gid = raw_gid & GID_MASK
+            flip_bits = raw_gid & ~GID_MASK
+            ts = renderer._find_tileset(tilesets, gid)
+            if ts is None:
+                continue
+            lid = gid - ts.firstgid
+            px = (idx % width) * tw
+            py = (idx // width) * th
+
+            # Check if this tile has a multi-frame animation in its TSX
+            anim_frames = anim_defs.get((ts.name, lid))
+            if anim_frames and not in_overhead:
+                has_anim_tiles = True
+                n_src = len(anim_frames)
+                for f_idx in range(NUM_ANIM_FRAMES):
+                    src_lid = anim_frames[(f_idx * n_src) // NUM_ANIM_FRAMES]
+                    f_gid = (ts.firstgid + src_lid) | flip_bits
+                    if f_gid not in tile_cache:
+                        tile_cache[f_gid] = renderer._get_tile_image(ts, f_gid)
+                    ftile = tile_cache[f_gid]
+                    if ftile is not None:
+                        anim_imgs[f_idx].alpha_composite(ftile, (px, py))
+
             if raw_gid not in tile_cache:
-                gid = raw_gid & GID_MASK
-                ts = renderer._find_tileset(tilesets, gid)
-                tile_cache[raw_gid] = renderer._get_tile_image(ts, raw_gid) if ts else None
+                tile_cache[raw_gid] = renderer._get_tile_image(ts, raw_gid)
             tile = tile_cache[raw_gid]
             if tile is not None:
-                target.alpha_composite(tile, ((idx % width) * tw, (idx // width) * th))
+                target.alpha_composite(tile, (px, py))
 
     for child in root:
         if child.tag == "group":
@@ -71,9 +115,6 @@ def export_tmx_to_godot(
             if lname in HIDDEN_SYSTEM_LAYERS or not visible:
                 continue
             composite_layer(child, overhead_img if in_overhead else ground_img)
-
-    # Extract passages and systemtags grids
-    ts_list = sorted((ts.firstgid, f"{ts.name}.tsx") for ts in tilesets)
 
     def local_id(raw_gid: int, expected_name: str) -> int:
         if raw_gid == 0:
@@ -109,6 +150,12 @@ def export_tmx_to_godot(
     ground_img.save(ground_path, optimize=True)
     overhead_img.save(overhead_path, optimize=True)
 
+    anim_frame_count = 0
+    if has_anim_tiles:
+        anim_frame_count = NUM_ANIM_FRAMES
+        for f_idx, aim in enumerate(anim_imgs):
+            aim.save(os.path.join(out_dir, f"anim_{f_idx}.png"), optimize=True)
+
     payload = {
         "id": map_id,
         "name": display_name,
@@ -116,6 +163,7 @@ def export_tmx_to_godot(
         "height": height,
         "tile_size": tw,
         "spawn": spawn,
+        "anim_frames": anim_frame_count,
         "passages": passages,
         "systemtags": systemtags,
         "interactables": interactables or [],
@@ -130,6 +178,7 @@ def export_tmx_to_godot(
         "ground": ground_path,
         "overhead": overhead_path,
         "data": data_path,
+        "anim_frames": str(anim_frame_count),
     }
 
 

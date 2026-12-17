@@ -26,7 +26,7 @@ var map_encounters: Array = []
 var warp_map: Dictionary = {} # Vector2i -> Dictionary
 
 var ground_sprite: Sprite2D
-var water_fx_layer: Node2D
+var anim_tile_sprite: Sprite2D
 var overhead_sprite: Sprite2D
 var world_fx_layer: Node2D
 var player_node: Node2D
@@ -35,8 +35,16 @@ var camera: Camera2D
 
 var npc_nodes: Dictionary = {} # Vector2i -> Dictionary
 var interactable_map: Dictionary = {} # Vector2i -> Array[String]
-var water_sparkles: Array = []
-var water_anim_t: float = 0.0
+var anim_textures: Array[Texture2D] = []
+var anim_timer: float = 0.0
+var anim_frame_idx: int = 0
+const ANIM_FRAME_INTERVAL := 0.20
+
+# Audio / OST state
+var bgm_player: AudioStreamPlayer
+var current_bgm_id: String = ""
+var bgm_muted: bool = false
+var btn_audio: Button
 
 var player_grid: Vector2i = Vector2i(17, 14)
 var player_dir: String = "down"
@@ -108,14 +116,19 @@ func _init_starter_team() -> void:
 
 
 func _build_world_nodes() -> void:
+	bgm_player = AudioStreamPlayer.new()
+	bgm_player.volume_db = -5.0
+	add_child(bgm_player)
+
 	ground_sprite = Sprite2D.new()
 	ground_sprite.centered = false
 	ground_sprite.z_index = 0
 	add_child(ground_sprite)
 
-	water_fx_layer = Node2D.new()
-	water_fx_layer.z_index = 1
-	add_child(water_fx_layer)
+	anim_tile_sprite = Sprite2D.new()
+	anim_tile_sprite.centered = false
+	anim_tile_sprite.z_index = 1
+	add_child(anim_tile_sprite)
 
 	world_fx_layer = Node2D.new()
 	world_fx_layer.z_index = 6
@@ -268,7 +281,22 @@ func _build_ui() -> void:
 	btn_a.pressed.connect(func(): _handle_interact())
 	actions.add_child(btn_a)
 
-	# Quick HUD Buttons (top-right, below status bar): "Sumario" + "Batalha!"
+	# Quick HUD Buttons (top-right, below status bar): "Som" + "Sumario" + "Batalha!"
+	btn_audio = Button.new()
+	btn_audio.text = "Som: ON"
+	btn_audio.focus_mode = Control.FOCUS_NONE
+	btn_audio.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_audio.offset_left = -270
+	btn_audio.offset_right = -194
+	btn_audio.offset_top = 44
+	btn_audio.offset_bottom = 72
+	if ds_font:
+		btn_audio.add_theme_font_override("font", ds_font)
+	btn_audio.add_theme_font_size_override("font_size", 12)
+	btn_audio.add_theme_stylebox_override("normal", _make_style(Color(0.20, 0.34, 0.56, 0.94), Color(0.80, 0.90, 1.0, 0.9), 6, 2))
+	btn_audio.pressed.connect(_toggle_audio)
+	touch_pad_root.add_child(btn_audio)
+
 	var btn_sum := Button.new()
 	btn_sum.text = "Sumario"
 	btn_sum.focus_mode = Control.FOCUS_NONE
@@ -329,6 +357,37 @@ func _open_summary(idx: int) -> void:
 	summary_ui.open(party, idx)
 
 
+func _toggle_audio() -> void:
+	bgm_muted = not bgm_muted
+	btn_audio.text = "Som: OFF" if bgm_muted else "Som: ON"
+	if bgm_muted:
+		bgm_player.stop()
+	elif current_bgm_id != "":
+		play_bgm(current_bgm_id, true)
+
+
+func play_bgm(track_id: String, force_restart: bool = false) -> void:
+	if track_id == current_bgm_id and bgm_player.playing and not force_restart:
+		return
+	current_bgm_id = track_id
+	var path := "res://assets/audio/%s.mp3" % track_id
+	if not ResourceLoader.exists(path):
+		return
+	var stream = load(path)
+	if stream is AudioStreamMP3:
+		stream.loop = true
+	bgm_player.stream = stream
+	if not bgm_muted:
+		bgm_player.play()
+
+
+func _input(event: InputEvent) -> void:
+	# Unlock browser/Android WebAudio on first user interaction
+	if not bgm_muted and current_bgm_id != "" and bgm_player.stream != null and not bgm_player.playing:
+		if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
+			bgm_player.play()
+
+
 func _add_dir_btn(parent: Control, label: String, dir_key: String, pos: Vector2, sz: Vector2) -> void:
 	var b := Button.new()
 	b.text = label
@@ -380,28 +439,24 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 	ground_sprite.texture = load(base + "ground.png")
 	overhead_sprite.texture = load(base + "overhead.png")
 
-	# Clear previous NPCs, warps, water sparkles
+	# Load real multi-frame animated tile overlays (water waves, swaying flowers)
+	anim_textures.clear()
+	anim_frame_idx = 0
+	anim_timer = 0.0
+	var n_frames := int(map_data.get("anim_frames", 0))
+	for i in range(n_frames):
+		var apath := base + "anim_%d.png" % i
+		if ResourceLoader.exists(apath):
+			anim_textures.append(load(apath))
+	anim_tile_sprite.texture = anim_textures[0] if not anim_textures.is_empty() else null
+
+	# Clear previous NPCs & warps
 	for entry in npc_nodes.values():
 		if is_instance_valid(entry["node"]):
 			entry["node"].queue_free()
 	npc_nodes.clear()
 	interactable_map.clear()
 	warp_map.clear()
-	for c in water_fx_layer.get_children():
-		c.queue_free()
-	water_sparkles.clear()
-
-	# Spawn subtle animated water shimmer tiles on Water systemtags (15=Pond, 21=Sea)
-	for y in range(map_h):
-		for x in range(map_w):
-			var st := int(systemtags[y][x])
-			if (st == 15 or st == 21) and ((x + y) % 2 == 0):
-				var wrect := ColorRect.new()
-				wrect.size = Vector2(14, 3)
-				wrect.color = Color(0.82, 0.95, 1.0, 0.45)
-				wrect.position = Vector2(x * TILE_SIZE + 8, y * TILE_SIZE + 14)
-				water_fx_layer.add_child(wrect)
-				water_sparkles.append({"node": wrect, "base_x": wrect.position.x, "phase": float(x * 0.7 + y * 0.5)})
 
 	for wp in map_data.get("warps", []):
 		warp_map[Vector2i(int(wp["x"]), int(wp["y"]))] = wp
@@ -448,6 +503,7 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 	camera.reset_smoothing()
 
 	banner_label.text = map_data.get("name", map_id)
+	play_bgm(map_id)
 
 
 func _set_player_frame(col: int) -> void:
@@ -560,13 +616,13 @@ func _spawn_grass_rustle(cell: Vector2i) -> void:
 
 
 func _process(delta: float) -> void:
-	# Animate water shimmer tiles smoothly
-	water_anim_t += delta
-	for entry in water_sparkles:
-		var node: ColorRect = entry["node"]
-		var ph: float = float(entry["phase"])
-		node.position.x = float(entry["base_x"]) + sin(water_anim_t * 2.4 + ph) * 3.5
-		node.modulate.a = 0.25 + 0.35 * (0.5 + 0.5 * sin(water_anim_t * 3.1 + ph))
+	# Animate real multi-frame overworld tiles (ocean waves, pond ripples, swaying flowers)
+	if not anim_textures.is_empty():
+		anim_timer += delta
+		if anim_timer >= ANIM_FRAME_INTERVAL:
+			anim_timer -= ANIM_FRAME_INTERVAL
+			anim_frame_idx = (anim_frame_idx + 1) % anim_textures.size()
+			anim_tile_sprite.texture = anim_textures[anim_frame_idx]
 
 	if dialogue_active or in_battle or in_summary or is_warping:
 		return
@@ -670,6 +726,7 @@ func _trigger_wild_encounter() -> void:
 	touch_pad_root.visible = false
 	banner_panel.visible = false
 	status_panel.visible = false
+	play_bgm("battle_wild", true)
 	var wild_mon := _pick_wild_mon()
 	battle_ui.start_wild_battle(party, bag, wild_mon)
 
@@ -680,3 +737,4 @@ func _on_battle_finished(_result: String) -> void:
 	banner_panel.visible = true
 	status_panel.visible = true
 	status_label.text = "Time: %d Pokemon | WASD/Setas" % party.size()
+	play_bgm(current_map_id)
