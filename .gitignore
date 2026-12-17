@@ -1,0 +1,5 @@
+.godot/
+__pycache__/
+*.pyc
+.DS_Store
+engine/catalog/*.png
