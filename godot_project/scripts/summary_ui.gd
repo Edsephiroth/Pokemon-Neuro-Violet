@@ -168,6 +168,23 @@ func open(p_party: Array, start_idx: int = 0) -> void:
 	_refresh()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event.is_action_pressed("cancel") or event.is_action_pressed("open_menu"):
+		visible = false
+		closed.emit()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("move_up") and party.size() > 0:
+		selected_idx = (selected_idx - 1 + party.size()) % party.size()
+		_refresh()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("move_down") and party.size() > 0:
+		selected_idx = (selected_idx + 1) % party.size()
+		_refresh()
+		get_viewport().set_input_as_handled()
+
+
 func _refresh() -> void:
 	for c in list_box.get_children():
 		c.queue_free()

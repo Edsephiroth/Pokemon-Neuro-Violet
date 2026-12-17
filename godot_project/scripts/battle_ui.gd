@@ -6,6 +6,9 @@ signal open_summary_requested(party_idx: int)
 
 var engine: BattleEngine
 var ds_font: Font
+var anim_manifest: Dictionary = {}
+var anim_tex_cache: Dictionary = {}
+
 var party: Array = []
 var bag: Dictionary = {}
 var player_mon: PokemonInstance
@@ -17,18 +20,27 @@ var waiting_for_msg: bool = false
 var animating: bool = false
 var after_msg_callback: Callable
 
+# Keyboard / Gamepad cursor state
+var current_submenu: String = "none" # none, main, fight, bag, party
+var menu_items: Array = [] # Array of { "btn": Control, "callback": Callable, "disabled": bool, "style_fn": Callable }
+var cursor_idx: int = 0
+
 var arena: Control
 var bg_rect: TextureRect
 var fx_layer: Control
 var enemy_sprite: TextureRect
 var player_sprite: TextureRect
 var ball_sprite: TextureRect
+var anim_fx_sprite: TextureRect
 
+# Sword & Shield HUD plates
+var enemy_card: PanelContainer
 var enemy_name_lbl: Label
 var enemy_status_pill: PanelContainer
 var enemy_status_lbl: Label
 var enemy_hp_bar: ProgressBar
 
+var player_card: PanelContainer
 var player_name_lbl: Label
 var player_status_pill: PanelContainer
 var player_status_lbl: Label
@@ -36,11 +48,13 @@ var player_hp_bar: ProgressBar
 var player_hp_lbl: Label
 var player_exp_bar: ProgressBar
 
+# Bottom dialogue bar (SwSh sleek dark bar) & Right vertical pill menu
+var msg_panel: PanelContainer
 var msg_label: Label
 var msg_hint: Label
-var menu_container: GridContainer
-var sub_back_btn: Button
-var current_submenu: String = "main"
+var menu_box: VBoxContainer
+var party_overlay: Control
+var party_list_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -48,52 +62,51 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	engine = BattleEngine.new()
 	ds_font = load("res://assets/fonts/PokemonDS.ttf")
+	_load_anim_manifest()
 	_build_layout()
 	visible = false
 
 
-func _make_box(bg: Color, border: Color, rad: int = 6, bw: int = 2, pad_x: int = 8, pad_y: int = 4) -> StyleBoxFlat:
+func _load_anim_manifest() -> void:
+	var f := FileAccess.open("res://assets/battle/anims/manifest.json", FileAccess.READ)
+	if f != null:
+		var parsed = JSON.parse_string(f.get_as_text())
+		if parsed is Dictionary:
+			anim_manifest = parsed
+		f.close()
+
+
+func _make_pill(bg: Color, border: Color, rad: int = 16, bw: int = 2, px: int = 12, py: int = 5) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(bw)
 	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
+	sb.content_margin_left = px
+	sb.content_margin_right = px
+	sb.content_margin_top = py
+	sb.content_margin_bottom = py
 	return sb
 
 
-func _ds_label(txt: String, sz: int, col: Color) -> Label:
+func _ds_label(txt: String, sz: int, col: Color, shadow: bool = false) -> Label:
 	var l := Label.new()
 	l.text = txt
 	if ds_font:
 		l.add_theme_font_override("font", ds_font)
 	l.add_theme_font_size_override("font_size", sz)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.25))
-	l.add_theme_constant_override("shadow_offset_x", 1)
-	l.add_theme_constant_override("shadow_offset_y", 1)
+	if shadow:
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.35))
+		l.add_theme_constant_override("shadow_offset_x", 1)
+		l.add_theme_constant_override("shadow_offset_y", 1)
 	return l
 
 
 func _build_layout() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.06, 0.08, 0.12, 1.0)
-	add_child(backdrop)
-
-	# Arena (top 65%)
+	# Full-screen SwSh Battle Arena
 	arena = Control.new()
-	arena.anchor_left = 0.0
-	arena.anchor_top = 0.0
-	arena.anchor_right = 1.0
-	arena.anchor_bottom = 0.65
-	arena.offset_left = 0
-	arena.offset_top = 0
-	arena.offset_right = 0
-	arena.offset_bottom = 0
+	arena.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(arena)
 
 	bg_rect = TextureRect.new()
@@ -103,50 +116,60 @@ func _build_layout() -> void:
 	bg_rect.texture = load("res://assets/battle/battlebacks/back_tall_grass.png")
 	arena.add_child(bg_rect)
 
-	# Larger Enemy Pokemon Sprite (upper-right)
+	# Large Enemy Pokemon Sprite (upper center-right, clear of top-right HUD)
 	enemy_sprite = TextureRect.new()
-	enemy_sprite.anchor_left = 0.54
-	enemy_sprite.anchor_top = 0.00
-	enemy_sprite.anchor_right = 0.92
-	enemy_sprite.anchor_bottom = 0.64
+	enemy_sprite.anchor_left = 0.44
+	enemy_sprite.anchor_top = 0.14
+	enemy_sprite.anchor_right = 0.78
+	enemy_sprite.anchor_bottom = 0.62
 	enemy_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	enemy_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	enemy_sprite.pivot_offset = Vector2(96, 72)
+	enemy_sprite.pivot_offset = Vector2(108, 86)
 	arena.add_child(enemy_sprite)
 
-	# Larger Player Pokemon Sprite (lower-left)
+	# Large Player Pokemon Sprite (lower left-center, clear of bottom-left HUD)
 	player_sprite = TextureRect.new()
-	player_sprite.anchor_left = 0.04
-	player_sprite.anchor_top = 0.22
-	player_sprite.anchor_right = 0.46
-	player_sprite.anchor_bottom = 1.05
+	player_sprite.anchor_left = 0.16
+	player_sprite.anchor_top = 0.34
+	player_sprite.anchor_right = 0.50
+	player_sprite.anchor_bottom = 0.86
 	player_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	player_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	player_sprite.pivot_offset = Vector2(96, 96)
+	player_sprite.pivot_offset = Vector2(108, 92)
 	arena.add_child(player_sprite)
 
-	# FX Layer (above sprites for attacks, pokeballs, heal sparkles, shiny stars)
+	# FX Layer (real spritesheet attack animations, pokeballs, particles)
 	fx_layer = Control.new()
 	fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	arena.add_child(fx_layer)
 
+	anim_fx_sprite = TextureRect.new()
+	anim_fx_sprite.size = Vector2(136, 136)
+	anim_fx_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	anim_fx_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	anim_fx_sprite.visible = false
+	fx_layer.add_child(anim_fx_sprite)
+
 	ball_sprite = TextureRect.new()
-	ball_sprite.custom_minimum_size = Vector2(36, 36)
-	ball_sprite.size = Vector2(36, 36)
-	ball_sprite.pivot_offset = Vector2(18, 18)
+	ball_sprite.size = Vector2(38, 38)
+	ball_sprite.pivot_offset = Vector2(19, 19)
 	ball_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ball_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ball_sprite.visible = false
 	fx_layer.add_child(ball_sprite)
 
-	# Gen 4/5 Enemy HUD Plate (top-left, compact, NO Nature/Ability)
-	var enemy_card := PanelContainer.new()
-	enemy_card.anchor_left = 0.02
-	enemy_card.anchor_top = 0.05
-	enemy_card.anchor_right = 0.44
-	enemy_card.anchor_bottom = 0.28
-	enemy_card.add_theme_stylebox_override("panel", _make_box(Color(0.95, 0.96, 0.94, 0.96), Color(0.22, 0.26, 0.34), 6, 3, 10, 5))
+	# --------------------------------------------------------------
+	# Sword & Shield Enemy HUD Plate (TOP-RIGHT, clean white angled)
+	# --------------------------------------------------------------
+	enemy_card = PanelContainer.new()
+	enemy_card.anchor_left = 0.62
+	enemy_card.anchor_top = 0.03
+	enemy_card.anchor_right = 0.99
+	enemy_card.anchor_bottom = 0.17
+	var e_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
+	e_sb.skew = Vector2(-0.18, 0.0)
+	enemy_card.add_theme_stylebox_override("panel", e_sb)
 	arena.add_child(enemy_card)
 
 	var ev := VBoxContainer.new()
@@ -155,7 +178,7 @@ func _build_layout() -> void:
 
 	var e_top := HBoxContainer.new()
 	ev.add_child(e_top)
-	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 16, Color(0.12, 0.14, 0.18))
+	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 15, Color(0.10, 0.12, 0.16))
 	enemy_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e_top.add_child(enemy_name_lbl)
 
@@ -165,37 +188,32 @@ func _build_layout() -> void:
 	enemy_status_pill.add_child(enemy_status_lbl)
 	e_top.add_child(enemy_status_pill)
 
-	var e_hp_row := HBoxContainer.new()
-	e_hp_row.add_theme_constant_override("separation", 4)
-	ev.add_child(e_hp_row)
-	var e_hp_tag := PanelContainer.new()
-	e_hp_tag.add_theme_stylebox_override("panel", _make_box(Color(0.2, 0.22, 0.28), Color(0.95, 0.78, 0.2), 4, 1, 4, 0))
-	e_hp_tag.add_child(_ds_label("HP", 11, Color(1.0, 0.85, 0.25)))
-	e_hp_row.add_child(e_hp_tag)
-
 	enemy_hp_bar = ProgressBar.new()
-	enemy_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	enemy_hp_bar.custom_minimum_size = Vector2(0, 10)
+	enemy_hp_bar.custom_minimum_size = Vector2(0, 8)
 	enemy_hp_bar.show_percentage = false
-	enemy_hp_bar.add_theme_stylebox_override("background", _make_box(Color(0.2, 0.22, 0.28), Color(0.12, 0.14, 0.18), 3, 1, 0, 0))
-	e_hp_row.add_child(enemy_hp_bar)
+	enemy_hp_bar.add_theme_stylebox_override("background", _make_pill(Color(0.24, 0.26, 0.30), Color(0.24, 0.26, 0.30), 2, 0, 0, 0))
+	ev.add_child(enemy_hp_bar)
 
-	# Gen 4/5 Player HUD Plate (bottom-right of arena, compact, NO Nature/Ability)
-	var player_card := PanelContainer.new()
-	player_card.anchor_left = 0.54
-	player_card.anchor_top = 0.65
-	player_card.anchor_right = 0.98
+	# --------------------------------------------------------------
+	# Sword & Shield Player HUD Plate (BOTTOM-LEFT, clean white angled)
+	# --------------------------------------------------------------
+	player_card = PanelContainer.new()
+	player_card.anchor_left = 0.01
+	player_card.anchor_top = 0.77
+	player_card.anchor_right = 0.37
 	player_card.anchor_bottom = 0.97
-	player_card.add_theme_stylebox_override("panel", _make_box(Color(0.95, 0.96, 0.94, 0.96), Color(0.18, 0.30, 0.48), 6, 3, 10, 5))
+	var p_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 5)
+	p_sb.skew = Vector2(-0.14, 0.0)
+	player_card.add_theme_stylebox_override("panel", p_sb)
 	arena.add_child(player_card)
 
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 2)
+	pv.add_theme_constant_override("separation", 3)
 	player_card.add_child(pv)
 
 	var p_top := HBoxContainer.new()
 	pv.add_child(p_top)
-	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 16, Color(0.12, 0.14, 0.18))
+	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 15, Color(0.10, 0.12, 0.16))
 	player_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_top.add_child(player_name_lbl)
 
@@ -205,113 +223,146 @@ func _build_layout() -> void:
 	player_status_pill.add_child(player_status_lbl)
 	p_top.add_child(player_status_pill)
 
-	var p_hp_row := HBoxContainer.new()
-	p_hp_row.add_theme_constant_override("separation", 4)
-	pv.add_child(p_hp_row)
-	var p_hp_tag := PanelContainer.new()
-	p_hp_tag.add_theme_stylebox_override("panel", _make_box(Color(0.2, 0.22, 0.28), Color(0.95, 0.78, 0.2), 4, 1, 4, 0))
-	p_hp_tag.add_child(_ds_label("HP", 11, Color(1.0, 0.85, 0.25)))
-	p_hp_row.add_child(p_hp_tag)
-
 	player_hp_bar = ProgressBar.new()
-	player_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	player_hp_bar.custom_minimum_size = Vector2(0, 10)
+	player_hp_bar.custom_minimum_size = Vector2(0, 8)
 	player_hp_bar.show_percentage = false
-	player_hp_bar.add_theme_stylebox_override("background", _make_box(Color(0.2, 0.22, 0.28), Color(0.12, 0.14, 0.18), 3, 1, 0, 0))
-	p_hp_row.add_child(player_hp_bar)
+	player_hp_bar.add_theme_stylebox_override("background", _make_pill(Color(0.24, 0.26, 0.30), Color(0.24, 0.26, 0.30), 2, 0, 0, 0))
+	pv.add_child(player_hp_bar)
 
-	player_hp_lbl = _ds_label("20 / 20", 13, Color(0.14, 0.18, 0.24))
-	player_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	pv.add_child(player_hp_lbl)
+	var p_bot := HBoxContainer.new()
+	p_bot.add_theme_constant_override("separation", 8)
+	pv.add_child(p_bot)
+
+	player_hp_lbl = _ds_label("20/20", 14, Color(0.12, 0.14, 0.18))
+	p_bot.add_child(player_hp_lbl)
 
 	player_exp_bar = ProgressBar.new()
+	player_exp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	player_exp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	player_exp_bar.custom_minimum_size = Vector2(0, 5)
 	player_exp_bar.max_value = 100.0
 	player_exp_bar.show_percentage = false
-	player_exp_bar.add_theme_stylebox_override("background", _make_box(Color(0.22, 0.26, 0.34), Color(0.14, 0.18, 0.24), 2, 1, 0, 0))
+	player_exp_bar.add_theme_stylebox_override("background", _make_pill(Color(0.35, 0.38, 0.42), Color(0.35, 0.38, 0.42), 2, 0, 0, 0))
 	var exp_fill := StyleBoxFlat.new()
-	exp_fill.bg_color = Color(0.18, 0.74, 0.98)
+	exp_fill.bg_color = Color(0.22, 0.78, 0.98)
 	exp_fill.set_corner_radius_all(2)
 	player_exp_bar.add_theme_stylebox_override("fill", exp_fill)
-	pv.add_child(player_exp_bar)
+	p_bot.add_child(player_exp_bar)
 
-	# Gen 5 Dark Slate Bottom Command Dock (bottom 35%)
-	var bottom_bg := PanelContainer.new()
-	bottom_bg.anchor_left = 0.0
-	bottom_bg.anchor_top = 0.65
-	bottom_bg.anchor_right = 1.0
-	bottom_bg.anchor_bottom = 1.0
-	bottom_bg.offset_left = 0
-	bottom_bg.offset_top = 0
-	bottom_bg.offset_right = 0
-	bottom_bg.offset_bottom = 0
-	bottom_bg.add_theme_stylebox_override("panel", _make_box(Color(0.11, 0.14, 0.20, 1.0), Color(0.32, 0.42, 0.58), 0, 2, 8, 6))
-	add_child(bottom_bg)
+	# --------------------------------------------------------------
+	# Sword & Shield Vertical Pill Command Stack (BOTTOM-RIGHT)
+	# --------------------------------------------------------------
+	menu_box = VBoxContainer.new()
+	menu_box.anchor_left = 0.62
+	menu_box.anchor_top = 0.44
+	menu_box.anchor_right = 0.98
+	menu_box.anchor_bottom = 0.97
+	menu_box.alignment = BoxContainer.ALIGNMENT_END
+	menu_box.add_theme_constant_override("separation", 6)
+	arena.add_child(menu_box)
 
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 8)
-	bottom_bg.add_child(bottom)
-
-	# Gen 4/5 Battle Dialogue Box (left 46%)
-	var msg_panel := PanelContainer.new()
-	msg_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	msg_panel.size_flags_stretch_ratio = 0.46
+	# --------------------------------------------------------------
+	# Sword & Shield Dark Translucent Dialogue Banner (BOTTOM-CENTER)
+	# --------------------------------------------------------------
+	msg_panel = PanelContainer.new()
+	msg_panel.anchor_left = 0.14
+	msg_panel.anchor_top = 0.76
+	msg_panel.anchor_right = 0.86
+	msg_panel.anchor_bottom = 0.97
+	msg_panel.visible = false
 	msg_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	msg_panel.add_theme_stylebox_override("panel", _make_box(Color(0.96, 0.97, 0.98, 1.0), Color(0.24, 0.36, 0.58), 8, 3, 10, 6))
+	msg_panel.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.10, 0.15, 0.92), Color(0.92, 0.94, 0.98, 0.9), 8, 2, 14, 8))
 	msg_panel.gui_input.connect(func(ev_in: InputEvent):
 		if (ev_in is InputEventMouseButton and ev_in.pressed) or (ev_in is InputEventScreenTouch and ev_in.pressed):
 			_advance_message()
 	)
-	bottom.add_child(msg_panel)
+	arena.add_child(msg_panel)
 
 	var mv := VBoxContainer.new()
 	msg_panel.add_child(mv)
-	msg_label = _ds_label("", 16, Color(0.12, 0.14, 0.20))
+	msg_label = _ds_label("", 16, Color(0.98, 0.99, 1.0), true)
 	msg_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mv.add_child(msg_label)
 
-	msg_hint = _ds_label(">> Toque ou Z/Espaco", 12, Color(0.32, 0.45, 0.68))
+	msg_hint = _ds_label(">> A / Z / Espaco / Toque", 11, Color(0.45, 0.85, 1.0))
 	msg_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	msg_hint.visible = false
 	mv.add_child(msg_hint)
 
-	# Action Menu Panel (right 54%)
-	var right_panel := PanelContainer.new()
-	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_panel.size_flags_stretch_ratio = 0.54
-	right_panel.add_theme_stylebox_override("panel", _make_box(Color(0.15, 0.19, 0.28, 1.0), Color(0.42, 0.54, 0.72), 8, 2, 6, 6))
-	bottom.add_child(right_panel)
+	# --------------------------------------------------------------
+	# Sword & Shield Cyan Party Switch Overlay (matches HUD_SS_3.jpg)
+	# --------------------------------------------------------------
+	party_overlay = Control.new()
+	party_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	party_overlay.visible = false
+	add_child(party_overlay)
 
-	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 4)
-	right_panel.add_child(rv)
+	var pbg := ColorRect.new()
+	pbg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pbg.color = Color(0.08, 0.62, 0.88, 0.96)
+	party_overlay.add_child(pbg)
 
-	menu_container = GridContainer.new()
-	menu_container.columns = 2
-	menu_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu_container.add_theme_constant_override("h_separation", 6)
-	menu_container.add_theme_constant_override("v_separation", 6)
-	rv.add_child(menu_container)
+	var phead := PanelContainer.new()
+	phead.anchor_left = 0.0
+	phead.anchor_top = 0.0
+	phead.anchor_right = 1.0
+	phead.anchor_bottom = 0.12
+	phead.add_theme_stylebox_override("panel", _make_pill(Color(0.06, 0.24, 0.42, 0.98), Color(0.4, 0.85, 1.0), 0, 2, 14, 4))
+	party_overlay.add_child(phead)
+	phead.add_child(_ds_label("POKEMON — Escolha para trocar ou ver Sumario", 16, Color(1, 1, 1)))
 
-	sub_back_btn = Button.new()
-	sub_back_btn.text = "< Voltar"
-	sub_back_btn.visible = false
-	sub_back_btn.focus_mode = Control.FOCUS_NONE
-	sub_back_btn.custom_minimum_size = Vector2(0, 22)
-	if ds_font:
-		sub_back_btn.add_theme_font_override("font", ds_font)
-	sub_back_btn.add_theme_font_size_override("font_size", 13)
-	sub_back_btn.pressed.connect(func(): _show_menu("main"))
-	rv.add_child(sub_back_btn)
+	party_list_box = VBoxContainer.new()
+	party_list_box.anchor_left = 0.18
+	party_list_box.anchor_top = 0.15
+	party_list_box.anchor_right = 0.82
+	party_list_box.anchor_bottom = 0.94
+	party_list_box.add_theme_constant_override("separation", 6)
+	party_overlay.add_child(party_list_box)
 
 
+# ------------------------------------------------------------------
+# Full Keyboard & Gamepad Navigation in Battle
+# ------------------------------------------------------------------
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or animating:
 		return
-	if waiting_for_msg and event.is_action_pressed("interact"):
-		_advance_message()
+
+	if waiting_for_msg:
+		if event.is_action_pressed("interact") or event.is_action_pressed("cancel"):
+			_advance_message()
+			get_viewport().set_input_as_handled()
+		return
+
+	if menu_items.is_empty():
+		return
+
+	if event.is_action_pressed("move_up"):
+		cursor_idx = (cursor_idx - 1 + menu_items.size()) % menu_items.size()
+		_apply_cursor_styles()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("move_down"):
+		cursor_idx = (cursor_idx + 1) % menu_items.size()
+		_apply_cursor_styles()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("interact"):
+		var item: Dictionary = menu_items[cursor_idx]
+		if not bool(item.get("disabled", false)):
+			item["callback"].call()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cancel"):
+		if current_submenu != "main" and current_submenu != "none":
+			if current_submenu == "party" and player_mon.is_fainted():
+				return
+			party_overlay.visible = false
+			_show_menu("main")
+			get_viewport().set_input_as_handled()
+
+
+func _apply_cursor_styles() -> void:
+	for i in range(menu_items.size()):
+		var it: Dictionary = menu_items[i]
+		var fn: Callable = it["style_fn"]
+		fn.call(i == cursor_idx)
 
 
 func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInstance) -> void:
@@ -328,11 +379,13 @@ func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInsta
 	player_mon.reset_battle_state()
 
 	visible = true
+	party_overlay.visible = false
 	enemy_sprite.scale = Vector2.ONE
 	enemy_sprite.modulate = Color(1, 1, 1, 1)
 	player_sprite.scale = Vector2.ONE
 	player_sprite.modulate = Color(1, 1, 1, 1)
 	ball_sprite.visible = false
+	anim_fx_sprite.visible = false
 	_refresh_hud(false)
 
 	if enemy_mon.shiny:
@@ -362,15 +415,15 @@ func _refresh_hud(animate_bars: bool = true) -> void:
 	player_sprite.texture = load(player_mon.get_sprite_path(true))
 
 	var e_shiny := " *" if enemy_mon.shiny else ""
-	enemy_name_lbl.text = "%s%s  Nv.%d" % [enemy_mon.nickname, e_shiny, enemy_mon.level]
+	enemy_name_lbl.text = "%s%s   Nv.%d" % [enemy_mon.nickname, e_shiny, enemy_mon.level]
 	_update_status_pill(enemy_status_pill, enemy_status_lbl, enemy_mon.get_display_status())
 	_update_hp_bar(enemy_hp_bar, enemy_mon.hp, enemy_mon.max_hp, animate_bars)
 
 	var p_shiny := " *" if player_mon.shiny else ""
-	player_name_lbl.text = "%s%s  Nv.%d" % [player_mon.nickname, p_shiny, player_mon.level]
+	player_name_lbl.text = "%s%s   Nv.%d" % [player_mon.nickname, p_shiny, player_mon.level]
 	_update_status_pill(player_status_pill, player_status_lbl, player_mon.get_display_status())
 	_update_hp_bar(player_hp_bar, player_mon.hp, player_mon.max_hp, animate_bars)
-	player_hp_lbl.text = "%d / %d" % [player_mon.hp, player_mon.max_hp]
+	player_hp_lbl.text = "%d/%d" % [player_mon.hp, player_mon.max_hp]
 
 	var target_exp := player_mon.get_exp_progress() * 100.0
 	if animate_bars:
@@ -384,10 +437,10 @@ func _update_hp_bar(bar: ProgressBar, cur: int, mx: int, animate: bool) -> void:
 	bar.max_value = maxf(1.0, float(mx))
 	var target := clampf(float(cur), 0.0, bar.max_value)
 	var ratio := float(cur) / maxf(1.0, float(mx))
-	var col := Color(0.18, 0.80, 0.38) if ratio > 0.5 else (Color(0.96, 0.78, 0.14) if ratio > 0.2 else Color(0.92, 0.24, 0.24))
+	var col := Color(0.16, 0.88, 0.28) if ratio > 0.5 else (Color(0.96, 0.78, 0.14) if ratio > 0.2 else Color(0.92, 0.22, 0.22))
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = col
-	fill.set_corner_radius_all(3)
+	fill.set_corner_radius_all(2)
 	bar.add_theme_stylebox_override("fill", fill)
 	if animate:
 		var tw := create_tween()
@@ -409,78 +462,154 @@ func _update_status_pill(pill: PanelContainer, lbl: Label, code: String) -> void
 		"PSN", "TOX": col = Color(0.62, 0.22, 0.78)
 		"SLP": col = Color(0.45, 0.52, 0.62)
 		"FRZ": col = Color(0.18, 0.65, 0.88)
-	pill.add_theme_stylebox_override("panel", _make_box(col, Color(1, 1, 1, 0.8), 4, 1, 5, 1))
+	pill.add_theme_stylebox_override("panel", _make_pill(col, Color(1, 1, 1, 0.85), 4, 1, 5, 1))
 
 
 # ------------------------------------------------------------------
-# Battle Animations (Attacks, Pokeballs, Items, Shiny Sparkles)
+# Real Spritesheet Attack Animations + Pokeball + Heal + Shiny FX
 # ------------------------------------------------------------------
 func _sprite_center(rect: TextureRect) -> Vector2:
 	return rect.position + rect.size * 0.5
 
 
+func _resolve_move_anim(m_sym: String, m_type: String, m_cat: String, m_method: String, m_target: String) -> Dictionary:
+	var key := "impact"
+	var tint := Color(1, 1, 1, 1)
+	var on_user := (m_target == "user" or m_target == "user_or_adjacent_ally")
+
+	if m_cat == "status":
+		if on_user:
+			key = "stat_up"
+			tint = Color(0.55, 0.95, 1.0)
+		elif m_method == "s_stat":
+			key = "stat_down"
+			tint = Color(1.0, 0.55, 0.45)
+		else:
+			key = "status"
+			tint = BattleDB.get_type_color(m_type).lightened(0.2)
+		return {"key": key, "tint": tint, "on_user": on_user}
+
+	if "slash" in m_sym or "claw" in m_sym or "cut" in m_sym or "scratch" in m_sym or "fury" in m_sym:
+		key = "slash"
+		tint = BattleDB.get_type_color(m_type).lightened(0.3)
+	elif "beam" in m_sym or "ray" in m_sym or "pulse" in m_sym or "cannon" in m_sym:
+		key = "beam"
+		tint = BattleDB.get_type_color(m_type).lightened(0.2)
+	else:
+		match m_type:
+			"fire": key = "fire"
+			"water": key = "water"
+			"grass": key = "grass"
+			"electric": key = "electric"
+			"ice": key = "ice"
+			"ground", "rock": key = "earth"
+			"flying": key = "wind"
+			"psychic", "fairy":
+				key = "light"
+				tint = BattleDB.get_type_color(m_type).lightened(0.25)
+			"dark", "ghost":
+				key = "dark"
+				tint = Color(0.85, 0.72, 1.0) if m_type == "ghost" else Color(1, 1, 1)
+			"poison":
+				key = "status"
+				tint = Color(0.78, 0.35, 0.95)
+			"bug":
+				key = "strike"
+				tint = Color(0.68, 0.95, 0.35)
+			"fighting":
+				key = "strike"
+				tint = Color(1.0, 0.65, 0.45)
+			"steel":
+				key = "slash"
+				tint = Color(0.82, 0.88, 0.96)
+			"dragon":
+				key = "fire"
+				tint = Color(0.58, 0.48, 1.0)
+			_:
+				key = "impact"
+	return {"key": key, "tint": tint, "on_user": false}
+
+
+func _play_spritesheet_fx(key: String, center: Vector2, tint: Color = Color(1, 1, 1, 1)) -> void:
+	if not anim_manifest.has(key):
+		return
+	var info: Dictionary = anim_manifest[key]
+	var n_frames := int(info["frames"])
+	var fsize := int(info["size"])
+	if not anim_tex_cache.has(key):
+		anim_tex_cache[key] = load("res://assets/battle/anims/%s.png" % key)
+	var sheet: Texture2D = anim_tex_cache[key]
+	if sheet == null:
+		return
+
+	var atlas := AtlasTexture.new()
+	atlas.atlas = sheet
+	anim_fx_sprite.texture = atlas
+	anim_fx_sprite.modulate = tint
+	anim_fx_sprite.position = center - anim_fx_sprite.size * 0.5
+	anim_fx_sprite.visible = true
+
+	for i in range(n_frames):
+		atlas.region = Rect2(i * fsize, 0, fsize, fsize)
+		await get_tree().create_timer(0.055).timeout
+
+	anim_fx_sprite.visible = false
+
+
 func _spawn_burst_particles(center: Vector2, color: Color, count: int = 10, spread: float = 46.0) -> void:
 	for i in range(count):
 		var p := ColorRect.new()
-		p.size = Vector2(8, 8)
+		p.size = Vector2(7, 7)
 		p.color = color
-		p.position = center - Vector2(4, 4)
+		p.position = center - Vector2(3.5, 3.5)
 		fx_layer.add_child(p)
 		var angle := (TAU / float(count)) * float(i) + randf_range(-0.25, 0.25)
-		var dest := center + Vector2(cos(angle), sin(angle)) * randf_range(spread * 0.5, spread) - Vector2(4, 4)
+		var dest := center + Vector2(cos(angle), sin(angle)) * randf_range(spread * 0.5, spread) - Vector2(3.5, 3.5)
 		var tw := create_tween().set_parallel(true)
-		tw.tween_property(p, "position", dest, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(p, "modulate:a", 0.0, 0.32)
+		tw.tween_property(p, "position", dest, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(p, "modulate:a", 0.0, 0.30)
 		tw.chain().tween_callback(p.queue_free)
 
 
 func _play_shiny_sparkles(target_rect: TextureRect) -> void:
-	var c := _sprite_center(target_rect)
-	_spawn_burst_particles(c, Color(1.0, 0.92, 0.3), 14, 62.0)
+	_spawn_burst_particles(_sprite_center(target_rect), Color(1.0, 0.92, 0.3), 14, 64.0)
 
 
-func _play_attack_anim(is_player_attacking: bool, move_type: String, is_status: bool) -> void:
+func _play_attack_anim(is_player_attacking: bool, m_sym: String, mdata: Dictionary) -> void:
 	animating = true
 	var atk_rect := player_sprite if is_player_attacking else enemy_sprite
 	var def_rect := enemy_sprite if is_player_attacking else player_sprite
+	var fx := _resolve_move_anim(m_sym, str(mdata["type"]), str(mdata["category"]), str(mdata.get("method", "")), str(mdata.get("target", "")))
+
 	var orig_pos := atk_rect.position
 	var lunge := Vector2(22, -10) if is_player_attacking else Vector2(-22, 10)
-	var tcol := BattleDB.get_type_color(move_type)
+	if not bool(fx["on_user"]):
+		var tw := create_tween()
+		tw.tween_property(atk_rect, "position", orig_pos + lunge, 0.10)
+		tw.tween_property(atk_rect, "position", orig_pos, 0.10)
+		await tw.finished
 
-	var tw := create_tween()
-	tw.tween_property(atk_rect, "position", orig_pos + lunge, 0.11)
-	tw.tween_property(atk_rect, "position", orig_pos, 0.11)
-	await tw.finished
+	var target_rect := atk_rect if bool(fx["on_user"]) else def_rect
+	await _play_spritesheet_fx(str(fx["key"]), _sprite_center(target_rect), fx["tint"])
 
-	# Impact burst on defender
-	_spawn_burst_particles(_sprite_center(def_rect), tcol, 12 if not is_status else 8, 52.0)
-	var def_orig := def_rect.position
-	var hit_tw := create_tween()
-	hit_tw.tween_property(def_rect, "modulate", tcol.lightened(0.45), 0.07)
-	hit_tw.tween_property(def_rect, "position", def_orig + Vector2(6, 0), 0.05)
-	hit_tw.tween_property(def_rect, "position", def_orig - Vector2(6, 0), 0.05)
-	hit_tw.tween_property(def_rect, "position", def_orig, 0.05)
-	hit_tw.tween_property(def_rect, "modulate", Color(1, 1, 1, 1), 0.08)
-	await hit_tw.finished
+	if not bool(fx["on_user"]):
+		var def_orig := def_rect.position
+		var hit_tw := create_tween()
+		hit_tw.tween_property(def_rect, "modulate", Color(1.5, 0.7, 0.7, 1.0), 0.06)
+		hit_tw.tween_property(def_rect, "position", def_orig + Vector2(6, 0), 0.04)
+		hit_tw.tween_property(def_rect, "position", def_orig - Vector2(6, 0), 0.04)
+		hit_tw.tween_property(def_rect, "position", def_orig, 0.04)
+		hit_tw.tween_property(def_rect, "modulate", Color(1, 1, 1, 1), 0.07)
+		await hit_tw.finished
+
 	_refresh_hud(true)
 	animating = false
 
 
 func _play_heal_anim() -> void:
 	animating = true
-	var c := _sprite_center(player_sprite)
-	for i in range(10):
-		var p := ColorRect.new()
-		p.size = Vector2(7, 7)
-		p.color = Color(0.3, 0.95, 0.65) if i % 2 == 0 else Color(0.75, 1.0, 0.9)
-		p.position = c + Vector2(randf_range(-28, 28), randf_range(0, 26))
-		fx_layer.add_child(p)
-		var tw := create_tween().set_parallel(true)
-		tw.tween_property(p, "position:y", p.position.y - randf_range(38, 62), 0.48)
-		tw.tween_property(p, "modulate:a", 0.0, 0.48)
-		tw.chain().tween_callback(p.queue_free)
+	await _play_spritesheet_fx("heal", _sprite_center(player_sprite), Color(0.85, 1.0, 0.9))
 	_refresh_hud(true)
-	await get_tree().create_timer(0.45).timeout
 	animating = false
 
 
@@ -508,27 +637,24 @@ func _play_pokeball_anim(ball_sym: String, shakes: int, caught: bool) -> void:
 	ball_sprite.modulate = Color(1, 1, 1, 1)
 	ball_sprite.rotation = 0.0
 
-	var start_pos := _sprite_center(player_sprite) - Vector2(18, 18)
-	var target_pos := _sprite_center(enemy_sprite) - Vector2(18, 18)
+	var start_pos := _sprite_center(player_sprite) - Vector2(19, 19)
+	var target_pos := _sprite_center(enemy_sprite) - Vector2(19, 19)
 	var mid_pos := (start_pos + target_pos) * 0.5 + Vector2(0, -68)
 	ball_sprite.position = start_pos
 
-	# Arc throw
 	var tw := create_tween()
-	tw.tween_property(ball_sprite, "position", mid_pos, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(ball_sprite, "rotation", PI, 0.22)
-	tw.tween_property(ball_sprite, "position", target_pos, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(ball_sprite, "rotation", TAU, 0.22)
+	tw.tween_property(ball_sprite, "position", mid_pos, 0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(ball_sprite, "rotation", PI, 0.20)
+	tw.tween_property(ball_sprite, "position", target_pos, 0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(ball_sprite, "rotation", TAU, 0.20)
 	await tw.finished
 
-	# Absorb enemy Pokemon into ball
 	_spawn_burst_particles(_sprite_center(enemy_sprite), Color(1, 0.95, 0.85), 10, 42.0)
 	var shrink := create_tween().set_parallel(true)
-	shrink.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.22)
-	shrink.tween_property(enemy_sprite, "modulate", Color(1, 1, 1, 0), 0.22)
+	shrink.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.20)
+	shrink.tween_property(enemy_sprite, "modulate", Color(1, 1, 1, 0), 0.20)
 	await shrink.finished
 
-	# Drop ball slightly & shake
 	var rest_pos := target_pos + Vector2(0, 26)
 	var drop := create_tween()
 	drop.tween_property(ball_sprite, "position", rest_pos, 0.16).set_trans(Tween.TRANS_BOUNCE)
@@ -536,45 +662,45 @@ func _play_pokeball_anim(ball_sym: String, shakes: int, caught: bool) -> void:
 
 	for _i in range(maxi(1, shakes)):
 		var sh := create_tween()
-		sh.tween_property(ball_sprite, "rotation", -0.38, 0.11)
-		sh.tween_property(ball_sprite, "rotation", 0.38, 0.16)
-		sh.tween_property(ball_sprite, "rotation", 0.0, 0.11)
+		sh.tween_property(ball_sprite, "rotation", -0.38, 0.10)
+		sh.tween_property(ball_sprite, "rotation", 0.38, 0.15)
+		sh.tween_property(ball_sprite, "rotation", 0.0, 0.10)
 		await sh.finished
-		await get_tree().create_timer(0.18).timeout
+		await get_tree().create_timer(0.16).timeout
 
 	if caught:
-		_spawn_burst_particles(rest_pos + Vector2(18, 18), Color(1.0, 0.88, 0.22), 14, 52.0)
+		_spawn_burst_particles(rest_pos + Vector2(19, 19), Color(1.0, 0.88, 0.22), 14, 52.0)
 		ball_sprite.modulate = Color(0.75, 0.78, 0.85, 1.0)
-		await get_tree().create_timer(0.35).timeout
+		await get_tree().create_timer(0.32).timeout
 	else:
-		# Escape! Enemy pops back out
 		ball_sprite.visible = false
 		_spawn_burst_particles(_sprite_center(enemy_sprite), Color(1, 0.5, 0.4), 10, 40.0)
 		var pop := create_tween().set_parallel(true)
-		pop.tween_property(enemy_sprite, "scale", Vector2.ONE, 0.2)
-		pop.tween_property(enemy_sprite, "modulate", Color(1, 1, 1, 1), 0.2)
+		pop.tween_property(enemy_sprite, "scale", Vector2.ONE, 0.20)
+		pop.tween_property(enemy_sprite, "modulate", Color(1, 1, 1, 1), 0.20)
 		await pop.finished
 
 	animating = false
 
 
 # ------------------------------------------------------------------
-# Message Queue & Menus
+# Sword & Shield Menus + Message Queue
 # ------------------------------------------------------------------
 func _queue_messages(lines: Array[String], callback: Callable) -> void:
 	msg_queue = lines.duplicate()
 	after_msg_callback = callback
 	_clear_menu()
-	sub_back_btn.visible = false
+	current_submenu = "none"
+	party_overlay.visible = false
 	if msg_queue.is_empty():
 		waiting_for_msg = false
-		msg_hint.visible = false
+		msg_panel.visible = false
 		_refresh_hud(true)
 		if after_msg_callback.is_valid():
 			after_msg_callback.call()
 		return
 	waiting_for_msg = true
-	msg_hint.visible = true
+	msg_panel.visible = true
 	msg_label.text = msg_queue.pop_front()
 	_refresh_hud(true)
 
@@ -587,81 +713,181 @@ func _advance_message() -> void:
 		_refresh_hud(true)
 	else:
 		waiting_for_msg = false
-		msg_hint.visible = false
+		msg_panel.visible = false
 		_refresh_hud(true)
 		if after_msg_callback.is_valid():
 			after_msg_callback.call()
 
 
 func _clear_menu() -> void:
-	for c in menu_container.get_children():
+	menu_items.clear()
+	for c in menu_box.get_children():
+		c.queue_free()
+	for c in party_list_box.get_children():
 		c.queue_free()
 
 
-func _add_btn(text: String, bg: Color, on_press: Callable, disabled: bool = false) -> void:
-	var b := Button.new()
-	b.text = text
-	b.disabled = disabled
-	b.focus_mode = Control.FOCUS_NONE
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+func _add_swsh_pill(label_text: String, accent_col: Color, on_press: Callable, disabled: bool = false, right_cap: String = "") -> void:
+	var idx := menu_items.size()
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.disabled = disabled
+	btn.custom_minimum_size = Vector2(0, 34)
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if ds_font:
-		b.add_theme_font_override("font", ds_font)
-	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_stylebox_override("normal", _make_box(bg, Color(1, 1, 1, 0.78), 6, 2, 6, 4))
-	b.add_theme_stylebox_override("hover", _make_box(bg.lightened(0.12), Color(1, 1, 1, 1.0), 6, 2, 6, 4))
-	b.add_theme_stylebox_override("pressed", _make_box(bg.darkened(0.15), Color(1, 1, 1, 1.0), 6, 2, 6, 4))
-	b.pressed.connect(on_press)
-	menu_container.add_child(b)
+		btn.add_theme_font_override("font", ds_font)
+	btn.add_theme_font_size_override("font_size", 15)
+
+	var base_txt := label_text if right_cap == "" else "%s   [%s]" % [label_text, right_cap]
+	btn.text = "  " + base_txt
+
+	var style_fn := func(selected: bool):
+		if selected:
+			btn.text = "> " + base_txt
+			btn.add_theme_color_override("font_color", Color(1, 1, 1))
+			btn.add_theme_stylebox_override("normal", _make_pill(Color(0.06, 0.08, 0.12, 0.96), accent_col, 17, 3, 14, 5))
+			btn.add_theme_stylebox_override("hover", _make_pill(Color(0.10, 0.12, 0.18, 0.98), accent_col, 17, 3, 14, 5))
+		else:
+			btn.text = "  " + base_txt
+			var bg := Color(0.97, 0.98, 1.0, 0.95) if right_cap == "" else accent_col.lightened(0.35)
+			btn.add_theme_color_override("font_color", Color(0.10, 0.12, 0.16))
+			btn.add_theme_stylebox_override("normal", _make_pill(bg, accent_col, 17, 2, 14, 5))
+			btn.add_theme_stylebox_override("hover", _make_pill(bg.lightened(0.05), Color(0.08, 0.10, 0.14), 17, 2, 14, 5))
+
+	btn.mouse_entered.connect(func():
+		cursor_idx = idx
+		_apply_cursor_styles()
+	)
+	btn.pressed.connect(func():
+		cursor_idx = idx
+		_apply_cursor_styles()
+		if not disabled:
+			on_press.call()
+	)
+	menu_box.add_child(btn)
+	menu_items.append({"btn": btn, "callback": on_press, "disabled": disabled, "style_fn": style_fn})
 
 
 func _show_menu(kind: String) -> void:
 	current_submenu = kind
 	_clear_menu()
+	cursor_idx = 0
+	msg_panel.visible = false
+	party_overlay.visible = (kind == "party")
 	_refresh_hud(false)
 
 	if kind == "main":
-		sub_back_btn.visible = false
-		msg_label.text = "O que %s vai fazer?" % player_mon.nickname
-		_add_btn("LUTAR", Color(0.80, 0.22, 0.24), func(): _show_menu("fight"))
-		_add_btn("MOCHILA", Color(0.84, 0.54, 0.14), func(): _show_menu("bag"))
-		_add_btn("POKEMON", Color(0.18, 0.64, 0.34), func(): _show_menu("party"))
-		_add_btn("FUGIR", Color(0.20, 0.46, 0.80), func(): _try_run())
+		_add_swsh_pill("Lutar", Color(0.88, 0.16, 0.24), func(): _show_menu("fight"))
+		_add_swsh_pill("Pokemon", Color(0.24, 0.74, 0.36), func(): _show_menu("party"))
+		_add_swsh_pill("Bag", Color(0.92, 0.56, 0.18), func(): _show_menu("bag"))
+		_add_swsh_pill("Fugir", Color(0.56, 0.36, 0.84), func(): _try_run())
 	elif kind == "fight":
-		sub_back_btn.visible = true
-		msg_label.text = "Escolha um golpe:"
 		for i in range(player_mon.moves.size()):
 			var slot: Dictionary = player_mon.moves[i]
 			var md: Dictionary = BattleDB.moves[slot["id"]]
-			var tcol := BattleDB.get_type_color(str(md["type"])).darkened(0.18)
-			var cat_tag := "FIS" if md["category"] == "physical" else ("ESP" if md["category"] == "special" else "EST")
-			var lbl := "%s\n%s %s  PP %d/%d" % [md["name"], str(md["type"]).to_upper(), cat_tag, int(slot["pp"]), int(slot["max_pp"])]
+			var tcol := BattleDB.get_type_color(str(md["type"]))
+			var eff_tag := ""
+			if str(md["category"]) != "status":
+				var eff := BattleDB.get_type_effectiveness(str(md["type"]), enemy_mon.types)
+				if eff >= 2.0: eff_tag = " (Super!)"
+				elif eff == 0.0: eff_tag = " (0x)"
+				elif eff < 1.0: eff_tag = " (Fraco)"
+			var pp_str := "%d/%d" % [int(slot["pp"]), int(slot["max_pp"])]
 			var idx := i
-			_add_btn(lbl, tcol, func(): _execute_turn_fight(idx), int(slot["pp"]) <= 0)
+			_add_swsh_pill(str(md["name"]) + eff_tag, tcol, func(): _execute_turn_fight(idx), int(slot["pp"]) <= 0, pp_str)
+		_add_swsh_pill("Voltar", Color(0.45, 0.52, 0.62), func(): _show_menu("main"))
 	elif kind == "bag":
-		sub_back_btn.visible = true
-		msg_label.text = "Escolha um item:"
 		for item_sym in ["poke_ball", "great_ball", "ultra_ball", "master_ball", "potion", "full_heal"]:
 			var qty := int(bag.get(item_sym, 0))
 			if qty <= 0:
 				continue
 			var it: Dictionary = BattleDB.items.get(item_sym, {"name": item_sym})
-			var col := Color(0.74, 0.24, 0.28) if "ball" in str(item_sym) else Color(0.20, 0.58, 0.44)
+			var col := Color(0.86, 0.22, 0.28) if "ball" in str(item_sym) else Color(0.18, 0.68, 0.48)
 			var sym_copy: String = str(item_sym)
-			_add_btn("%s (x%d)" % [str(it["name"]), qty], col, func(): _use_item(sym_copy))
+			_add_swsh_pill(str(it["name"]), col, func(): _use_item(sym_copy), false, "x%d" % qty)
+		_add_swsh_pill("Voltar", Color(0.45, 0.52, 0.62), func(): _show_menu("main"))
 	elif kind == "party":
-		sub_back_btn.visible = not player_mon.is_fainted()
-		msg_label.text = "Trocar ou ver Sumario:"
 		for i in range(party.size()):
 			var m: PokemonInstance = party[i]
-			var col := Color(0.20, 0.56, 0.36) if not m.is_fainted() else Color(0.36, 0.20, 0.22)
-			var active_mark := " *" if m == player_mon else ""
 			var idx := i
-			_add_btn("%s Nv.%d%s\n%d/%d HP" % [m.nickname, m.level, active_mark, m.hp, m.max_hp], col, func(): _switch_to(idx), m == player_mon or m.is_fainted())
-		_add_btn("VER SUMARIO", Color(0.24, 0.44, 0.72), func():
+			var disabled := (m == player_mon or m.is_fainted())
+			var row := Button.new()
+			row.focus_mode = Control.FOCUS_NONE
+			row.custom_minimum_size = Vector2(0, 38)
+			row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if ds_font:
+				row.add_theme_font_override("font", ds_font)
+			row.add_theme_font_size_override("font_size", 15)
+			var act := " [ATIVO]" if m == player_mon else ""
+			var st := (" [" + m.get_display_status() + "]") if m.get_display_status() != "" else ""
+			var label_txt := "%s  Nv.%d%s%s   %d/%d HP" % [m.nickname, m.level, act, st, m.hp, m.max_hp]
+			var cb := func():
+				if not disabled:
+					party_overlay.visible = false
+					_switch_to(idx)
+			var sfn := func(selected: bool):
+				row.text = ("> " if selected else "  ") + label_txt
+				if selected:
+					row.add_theme_color_override("font_color", Color(1, 1, 1))
+					row.add_theme_stylebox_override("normal", _make_pill(Color(0.08, 0.12, 0.18, 0.96), Color(1, 1, 1), 18, 3, 14, 5))
+				else:
+					row.add_theme_color_override("font_color", Color(0.10, 0.14, 0.20))
+					row.add_theme_stylebox_override("normal", _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.16, 0.78, 0.36), 18, 2, 14, 5))
+			row.mouse_entered.connect(func():
+				cursor_idx = idx
+				_apply_cursor_styles()
+			)
+			row.pressed.connect(cb)
+			party_list_box.add_child(row)
+			menu_items.append({"btn": row, "callback": cb, "disabled": disabled, "style_fn": sfn})
+
+		# Summary & Back pill buttons on SwSh Party overlay
+		var sum_idx := menu_items.size()
+		var sum_btn := Button.new()
+		sum_btn.focus_mode = Control.FOCUS_NONE
+		sum_btn.custom_minimum_size = Vector2(0, 34)
+		if ds_font:
+			sum_btn.add_theme_font_override("font", ds_font)
+		sum_btn.add_theme_font_size_override("font_size", 14)
+		var sum_cb := func():
 			var cur_i := party.find(player_mon)
 			open_summary_requested.emit(maxi(0, cur_i))
+		var sum_sfn := func(selected: bool):
+			sum_btn.text = ("> " if selected else "  ") + "Ver Sumario (Nature / Habilidade / IVs)"
+			sum_btn.add_theme_color_override("font_color", Color(1, 1, 1))
+			sum_btn.add_theme_stylebox_override("normal", _make_pill(Color(0.08, 0.12, 0.20) if selected else Color(0.14, 0.38, 0.68), Color(1, 1, 1), 16, 2, 12, 4))
+		sum_btn.mouse_entered.connect(func():
+			cursor_idx = sum_idx
+			_apply_cursor_styles()
 		)
+		sum_btn.pressed.connect(sum_cb)
+		party_list_box.add_child(sum_btn)
+		menu_items.append({"btn": sum_btn, "callback": sum_cb, "disabled": false, "style_fn": sum_sfn})
+
+		if not player_mon.is_fainted():
+			var back_idx := menu_items.size()
+			var back_btn := Button.new()
+			back_btn.focus_mode = Control.FOCUS_NONE
+			back_btn.custom_minimum_size = Vector2(0, 34)
+			if ds_font:
+				back_btn.add_theme_font_override("font", ds_font)
+			back_btn.add_theme_font_size_override("font_size", 14)
+			var back_cb := func():
+				party_overlay.visible = false
+				_show_menu("main")
+			var back_sfn := func(selected: bool):
+				back_btn.text = ("> " if selected else "  ") + "Voltar"
+				back_btn.add_theme_color_override("font_color", Color(1, 1, 1))
+				back_btn.add_theme_stylebox_override("normal", _make_pill(Color(0.08, 0.12, 0.18) if selected else Color(0.28, 0.34, 0.42), Color(1, 1, 1), 16, 2, 12, 4))
+			back_btn.mouse_entered.connect(func():
+				cursor_idx = back_idx
+				_apply_cursor_styles()
+			)
+			back_btn.pressed.connect(back_cb)
+			party_list_box.add_child(back_btn)
+			menu_items.append({"btn": back_btn, "callback": back_cb, "disabled": false, "style_fn": back_sfn})
+
+	_apply_cursor_styles()
 
 
 func _pick_enemy_move() -> Dictionary:
@@ -676,12 +902,14 @@ func _pick_enemy_move() -> Dictionary:
 
 func _execute_turn_fight(move_idx: int) -> void:
 	_clear_menu()
-	sub_back_btn.visible = false
+	current_submenu = "none"
 	var p_slot: Dictionary = player_mon.moves[move_idx]
 	var e_slot: Dictionary = _pick_enemy_move()
 
-	var p_md: Dictionary = BattleDB.moves[p_slot["id"]]
-	var e_md: Dictionary = BattleDB.moves[e_slot["id"]]
+	var p_sym: String = str(p_slot["id"])
+	var e_sym: String = str(e_slot["id"])
+	var p_md: Dictionary = BattleDB.moves[p_sym]
+	var e_md: Dictionary = BattleDB.moves[e_sym]
 	var p_prio := int(p_md.get("priority", 0))
 	var e_prio := int(e_md.get("priority", 0))
 	var p_first := false
@@ -695,16 +923,16 @@ func _execute_turn_fight(move_idx: int) -> void:
 	var logs: Array[String] = []
 	if p_first:
 		logs.append_array(engine.execute_move(player_mon, enemy_mon, p_slot))
-		await _play_attack_anim(true, str(p_md["type"]), str(p_md["category"]) == "status")
+		await _play_attack_anim(true, p_sym, p_md)
 		if not enemy_mon.is_fainted():
 			logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-			await _play_attack_anim(false, str(e_md["type"]), str(e_md["category"]) == "status")
+			await _play_attack_anim(false, e_sym, e_md)
 	else:
 		logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-		await _play_attack_anim(false, str(e_md["type"]), str(e_md["category"]) == "status")
+		await _play_attack_anim(false, e_sym, e_md)
 		if not player_mon.is_fainted():
 			logs.append_array(engine.execute_move(player_mon, enemy_mon, p_slot))
-			await _play_attack_anim(true, str(p_md["type"]), str(p_md["category"]) == "status")
+			await _play_attack_anim(true, p_sym, p_md)
 
 	if not player_mon.is_fainted() and not enemy_mon.is_fainted():
 		logs.append_array(engine.end_of_turn_effects(player_mon))
@@ -719,11 +947,12 @@ func _use_item(item_sym: String) -> void:
 		return
 	bag[item_sym] = qty - 1
 	_clear_menu()
-	sub_back_btn.visible = false
+	current_submenu = "none"
 	var logs: Array[String] = []
 
 	if "ball" in item_sym:
 		var res := engine.attempt_catch(enemy_mon, item_sym)
+		msg_panel.visible = true
 		msg_label.text = "Voce lancou uma %s!" % str(res["ball_name"])
 		await _play_pokeball_anim(item_sym, int(res["shakes"]), bool(res["caught"]))
 		if bool(res["caught"]):
@@ -739,21 +968,24 @@ func _use_item(item_sym: String) -> void:
 	elif item_sym == "potion":
 		var heal := mini(20, player_mon.max_hp - player_mon.hp)
 		player_mon.hp += heal
+		msg_panel.visible = true
 		msg_label.text = "Usou Potion em %s!" % player_mon.nickname
 		await _play_heal_anim()
 		logs.append("%s recuperou %d HP!" % [player_mon.nickname, heal])
 	elif item_sym == "full_heal":
 		player_mon.status = ""
 		player_mon.confused_turns = 0
+		msg_panel.visible = true
 		msg_label.text = "Usou Full Heal em %s!" % player_mon.nickname
 		await _play_heal_anim()
 		logs.append("%s foi curado!" % player_mon.nickname)
 
 	if not enemy_mon.is_fainted():
 		var e_slot := _pick_enemy_move()
-		var e_md: Dictionary = BattleDB.moves[e_slot["id"]]
+		var e_sym: String = str(e_slot["id"])
+		var e_md: Dictionary = BattleDB.moves[e_sym]
 		logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-		await _play_attack_anim(false, str(e_md["type"]), str(e_md["category"]) == "status")
+		await _play_attack_anim(false, e_sym, e_md)
 		logs.append_array(engine.end_of_turn_effects(player_mon))
 		logs.append_array(engine.end_of_turn_effects(enemy_mon))
 
@@ -762,7 +994,7 @@ func _use_item(item_sym: String) -> void:
 
 func _switch_to(idx: int) -> void:
 	_clear_menu()
-	sub_back_btn.visible = false
+	current_submenu = "none"
 	var forced := player_mon.is_fainted()
 	player_mon = party[idx]
 	player_mon.reset_battle_state()
@@ -771,9 +1003,10 @@ func _switch_to(idx: int) -> void:
 	logs.append_array(engine.on_enter_battle(player_mon, enemy_mon))
 	if not forced and not enemy_mon.is_fainted():
 		var e_slot := _pick_enemy_move()
-		var e_md: Dictionary = BattleDB.moves[e_slot["id"]]
+		var e_sym: String = str(e_slot["id"])
+		var e_md: Dictionary = BattleDB.moves[e_sym]
 		logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-		await _play_attack_anim(false, str(e_md["type"]), str(e_md["category"]) == "status")
+		await _play_attack_anim(false, e_sym, e_md)
 	_queue_messages(logs, func(): _check_post_turn())
 
 
@@ -788,9 +1021,10 @@ func _try_run() -> void:
 	else:
 		var logs: Array[String] = ["Nao conseguiu fugir!"]
 		var e_slot := _pick_enemy_move()
-		var e_md: Dictionary = BattleDB.moves[e_slot["id"]]
+		var e_sym: String = str(e_slot["id"])
+		var e_md: Dictionary = BattleDB.moves[e_sym]
 		logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-		await _play_attack_anim(false, str(e_md["type"]), str(e_md["category"]) == "status")
+		await _play_attack_anim(false, e_sym, e_md)
 		_queue_messages(logs, func(): _check_post_turn())
 
 
@@ -827,4 +1061,7 @@ func _check_post_turn() -> void:
 func _end_battle(result: String) -> void:
 	visible = false
 	ball_sprite.visible = false
+	anim_fx_sprite.visible = false
+	party_overlay.visible = false
+	current_submenu = "none"
 	battle_finished.emit(result)

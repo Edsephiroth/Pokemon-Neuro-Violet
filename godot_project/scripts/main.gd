@@ -57,13 +57,15 @@ var move_t: float = 0.0
 var move_duration: float = WALK_DURATION
 var step_parity: int = 0
 
-# Party, Bag, Battle & Summary state
+# Party, Bag, Battle, Menu & Summary state
 var party: Array = []
 var bag: Dictionary = {}
 var in_battle: bool = false
 var in_summary: bool = false
+var in_menu: bool = false
 var battle_ui: BattleUI
 var summary_ui: SummaryUI
+var menu_ui: OverworldMenuUI
 var overworld_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # Dialogue state
@@ -80,6 +82,9 @@ var touch_pad_root: Control
 var ui_layer: CanvasLayer
 var root_ui: Control
 var fade_rect: ColorRect
+var flash_rect: ColorRect
+var shutter_top: ColorRect
+var shutter_bot: ColorRect
 var banner_panel: PanelContainer
 var banner_label: Label
 var status_panel: PanelContainer
@@ -281,13 +286,31 @@ func _build_ui() -> void:
 	btn_a.pressed.connect(func(): _handle_interact())
 	actions.add_child(btn_a)
 
-	# Quick HUD Buttons (top-right, below status bar): "Som" + "Sumario" + "Batalha!"
+	# Quick HUD Buttons (top-right, below status bar): "Menu" + "Bag" + "Som" + "Batalha!"
+	var btn_menu := Button.new()
+	btn_menu.text = "Menu"
+	btn_menu.focus_mode = Control.FOCUS_NONE
+	btn_menu.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_menu.offset_left = -336
+	btn_menu.offset_right = -274
+	btn_menu.offset_top = 44
+	btn_menu.offset_bottom = 72
+	if ds_font:
+		btn_menu.add_theme_font_override("font", ds_font)
+	btn_menu.add_theme_font_size_override("font_size", 13)
+	btn_menu.add_theme_stylebox_override("normal", _make_style(Color(0.86, 0.18, 0.28, 0.96), Color(1, 1, 1, 0.9), 6, 2))
+	btn_menu.pressed.connect(func():
+		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu:
+			_open_overworld_menu()
+	)
+	touch_pad_root.add_child(btn_menu)
+
 	btn_audio = Button.new()
 	btn_audio.text = "Som: ON"
 	btn_audio.focus_mode = Control.FOCUS_NONE
 	btn_audio.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	btn_audio.offset_left = -270
-	btn_audio.offset_right = -194
+	btn_audio.offset_left = -268
+	btn_audio.offset_right = -190
 	btn_audio.offset_top = 44
 	btn_audio.offset_bottom = 72
 	if ds_font:
@@ -297,23 +320,23 @@ func _build_ui() -> void:
 	btn_audio.pressed.connect(_toggle_audio)
 	touch_pad_root.add_child(btn_audio)
 
-	var btn_sum := Button.new()
-	btn_sum.text = "Sumario"
-	btn_sum.focus_mode = Control.FOCUS_NONE
-	btn_sum.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	btn_sum.offset_left = -188
-	btn_sum.offset_right = -104
-	btn_sum.offset_top = 44
-	btn_sum.offset_bottom = 72
+	var btn_bag := Button.new()
+	btn_bag.text = "Bag"
+	btn_bag.focus_mode = Control.FOCUS_NONE
+	btn_bag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_bag.offset_left = -184
+	btn_bag.offset_right = -104
+	btn_bag.offset_top = 44
+	btn_bag.offset_bottom = 72
 	if ds_font:
-		btn_sum.add_theme_font_override("font", ds_font)
-	btn_sum.add_theme_font_size_override("font_size", 13)
-	btn_sum.add_theme_stylebox_override("normal", _make_style(Color(0.18, 0.52, 0.36, 0.94), Color(0.85, 1.0, 0.9, 0.9), 6, 2))
-	btn_sum.pressed.connect(func():
-		if not in_battle and not dialogue_active and not is_warping:
-			_open_summary(0)
+		btn_bag.add_theme_font_override("font", ds_font)
+	btn_bag.add_theme_font_size_override("font_size", 13)
+	btn_bag.add_theme_stylebox_override("normal", _make_style(Color(0.90, 0.52, 0.14, 0.95), Color(1.0, 0.96, 0.85, 0.95), 6, 2))
+	btn_bag.pressed.connect(func():
+		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu:
+			_open_overworld_menu(true)
 	)
-	touch_pad_root.add_child(btn_sum)
+	touch_pad_root.add_child(btn_bag)
 
 	var btn_battle := Button.new()
 	btn_battle.text = "Batalha!"
@@ -328,7 +351,7 @@ func _build_ui() -> void:
 	btn_battle.add_theme_font_size_override("font_size", 13)
 	btn_battle.add_theme_stylebox_override("normal", _make_style(Color(0.78, 0.22, 0.26, 0.94), Color(1, 0.92, 0.75, 0.9), 6, 2))
 	btn_battle.pressed.connect(func():
-		if not in_battle and not dialogue_active and not is_warping:
+		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu:
 			_trigger_wild_encounter()
 	)
 	touch_pad_root.add_child(btn_battle)
@@ -339,22 +362,89 @@ func _build_ui() -> void:
 	battle_ui.open_summary_requested.connect(func(idx: int): _open_summary(idx))
 	root_ui.add_child(battle_ui)
 
+	# SwSh Overworld Menu overlay (Esc / Start)
+	menu_ui = OverworldMenuUI.new()
+	menu_ui.closed.connect(func():
+		in_menu = false
+		touch_pad_root.visible = true
+	)
+	menu_ui.open_pokemon_requested.connect(func():
+		in_menu = false
+		_open_summary(0)
+	)
+	menu_ui.save_requested.connect(_save_game)
+	menu_ui.toggle_audio_requested.connect(_toggle_audio)
+	root_ui.add_child(menu_ui)
+
 	# Summary UI overlay (on top of both Overworld and Battle)
 	summary_ui = SummaryUI.new()
-	summary_ui.closed.connect(func(): in_summary = false)
+	summary_ui.closed.connect(func():
+		in_summary = false
+		if not in_battle:
+			touch_pad_root.visible = true
+	)
 	root_ui.add_child(summary_ui)
 
-	# Screen fade overlay for map transitions
+	# Screen fade, white flash, and horizontal shutters for transitions
 	fade_rect = ColorRect.new()
 	fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fade_rect.color = Color(0, 0, 0, 0)
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_ui.add_child(fade_rect)
 
+	flash_rect = ColorRect.new()
+	flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash_rect.color = Color(1, 1, 1, 0)
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ui.add_child(flash_rect)
+
+	shutter_top = ColorRect.new()
+	shutter_top.anchor_left = 0.0
+	shutter_top.anchor_right = 1.0
+	shutter_top.anchor_top = 0.0
+	shutter_top.anchor_bottom = 0.0
+	shutter_top.color = Color(0.04, 0.05, 0.08, 1.0)
+	shutter_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ui.add_child(shutter_top)
+
+	shutter_bot = ColorRect.new()
+	shutter_bot.anchor_left = 0.0
+	shutter_bot.anchor_right = 1.0
+	shutter_bot.anchor_top = 1.0
+	shutter_bot.anchor_bottom = 1.0
+	shutter_bot.color = Color(0.04, 0.05, 0.08, 1.0)
+	shutter_bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ui.add_child(shutter_bot)
+
+
+func _open_overworld_menu(jump_to_bag: bool = false) -> void:
+	in_menu = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_pad_root.visible = false
+	menu_ui.open(party, bag, current_map_id, bgm_muted)
+	if jump_to_bag:
+		menu_ui._open_bag_sub()
+
 
 func _open_summary(idx: int) -> void:
 	in_summary = true
+	if not in_battle:
+		touch_pad_root.visible = false
 	summary_ui.open(party, idx)
+
+
+func _save_game() -> void:
+	var save_data := {
+		"map": current_map_id,
+		"x": player_grid.x,
+		"y": player_grid.y,
+		"bag": bag,
+		"party_count": party.size(),
+	}
+	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(save_data))
+		f.close()
 
 
 func _toggle_audio() -> void:
@@ -511,14 +601,18 @@ func _set_player_frame(col: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if in_battle or in_summary or is_warping:
+	if in_battle or in_summary or in_menu or is_warping:
+		return
+	if event.is_action_pressed("open_menu") and not dialogue_active and not is_moving:
+		_open_overworld_menu()
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("interact"):
 		_handle_interact()
 
 
 func _handle_interact() -> void:
-	if in_battle or in_summary or is_warping:
+	if in_battle or in_summary or in_menu or is_warping:
 		return
 	if dialogue_active:
 		dialogue_index += 1
@@ -624,7 +718,7 @@ func _process(delta: float) -> void:
 			anim_frame_idx = (anim_frame_idx + 1) % anim_textures.size()
 			anim_tile_sprite.texture = anim_textures[anim_frame_idx]
 
-	if dialogue_active or in_battle or in_summary or is_warping:
+	if dialogue_active or in_battle or in_summary or in_menu or is_warping:
 		return
 
 	if is_moving:
@@ -673,7 +767,6 @@ func _process(delta: float) -> void:
 
 
 func _on_step_finished() -> void:
-	# Check map warp first!
 	if warp_map.has(player_grid):
 		var wp: Dictionary = warp_map[player_grid]
 		_warp_to(str(wp["to_map"]), Vector2i(int(wp["to_x"]), int(wp["to_y"])), str(wp.get("to_dir", "down")))
@@ -686,18 +779,23 @@ func _on_step_finished() -> void:
 		if overworld_rng.randf() < 0.22:
 			_trigger_wild_encounter()
 	else:
-		status_label.text = "WASD/Setas | Z: A | X: Correr"
+		status_label.text = "WASD/Setas | Z: A | Esc: Menu"
 
 
 func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> void:
 	is_warping = true
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
 	var tw := create_tween()
-	tw.tween_property(fade_rect, "color:a", 1.0, 0.18)
+	tw.tween_property(fade_rect, "color:a", 1.0, 0.22)
 	await tw.finished
+
 	load_map(target_map, target_pos, target_dir)
-	var tw2 := create_tween()
-	tw2.tween_property(fade_rect, "color:a", 0.0, 0.22)
+
+	# Slide in Area Banner from off-screen top-left
+	banner_panel.position = Vector2(-220, 10)
+	var tw2 := create_tween().set_parallel(true)
+	tw2.tween_property(fade_rect, "color:a", 0.0, 0.25)
+	tw2.tween_property(banner_panel, "position", Vector2(10, 10), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tw2.finished
 	is_warping = false
 
@@ -721,14 +819,37 @@ func _pick_wild_mon() -> PokemonInstance:
 
 func _trigger_wild_encounter() -> void:
 	in_battle = true
+	is_warping = true
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
 	touch_run = false
 	touch_pad_root.visible = false
 	banner_panel.visible = false
 	status_panel.visible = false
+
+	# Start Wild Battle OST IMMEDIATELY as the transition begins!
 	play_bgm("battle_wild", true)
+
+	# Classic Pokemon dramatic strobe flash + horizontal black shutters closing
+	var fl := create_tween()
+	fl.tween_property(flash_rect, "color:a", 0.85, 0.09)
+	fl.tween_property(flash_rect, "color:a", 0.0, 0.09)
+	fl.tween_property(flash_rect, "color:a", 0.90, 0.09)
+	fl.tween_property(flash_rect, "color:a", 0.0, 0.09)
+	await fl.finished
+
+	var shut := create_tween().set_parallel(true)
+	shut.tween_property(shutter_top, "anchor_bottom", 0.52, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	shut.tween_property(shutter_bot, "anchor_top", 0.48, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await shut.finished
+
 	var wild_mon := _pick_wild_mon()
 	battle_ui.start_wild_battle(party, bag, wild_mon)
+
+	var open_sh := create_tween().set_parallel(true)
+	open_sh.tween_property(shutter_top, "anchor_bottom", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	open_sh.tween_property(shutter_bot, "anchor_top", 1.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await open_sh.finished
+	is_warping = false
 
 
 func _on_battle_finished(_result: String) -> void:
@@ -736,5 +857,5 @@ func _on_battle_finished(_result: String) -> void:
 	touch_pad_root.visible = true
 	banner_panel.visible = true
 	status_panel.visible = true
-	status_label.text = "Time: %d Pokemon | WASD/Setas" % party.size()
+	status_label.text = "Time: %d | Esc: Menu" % party.size()
 	play_bgm(current_map_id)
