@@ -10,8 +10,9 @@ STUDIO_DIR = "/home/antigravity/pokemon-nv/project/Pokemon Neuro Violet/Data/Stu
 GFX_DIR = "/home/antigravity/pokemon-nv/project/Pokemon Neuro Violet/graphics"
 GODOT_DIR = "/home/antigravity/pokemon-nv/godot_project"
 
-# Early Kanto + Starters + Evos sprites bundled in Web build (lightweight for Android)
+# Kanto + Johto + Hoenn early-route & starter sprites bundled in Web build
 BUNDLED_SPRITE_IDS = [
+    # Kanto starters & early routes
     1, 2, 3,       # Bulbasaur line
     4, 5, 6,       # Charmander line
     7, 8, 9,       # Squirtle line
@@ -23,6 +24,20 @@ BUNDLED_SPRITE_IDS = [
     25, 26,        # Pikachu line
     29, 32,        # Nidoran F/M
     43, 56, 133,   # Oddish, Mankey, Eevee
+    # Johto early-route Pokemon
+    161, 162,      # Sentret, Furret
+    163, 164,      # Hoothoot, Noctowl
+    165, 166,      # Ledyba, Ledian
+    167, 168,      # Spinarak, Ariados
+    179, 180,      # Mareep, Flaaffy
+    187, 188,      # Hoppip, Skiploom
+    # Hoenn early-route Pokemon
+    261, 262,      # Poochyena, Mightyena
+    263, 264,      # Zigzagoon, Linoone
+    265,           # Wurmple
+    276, 277,      # Taillow, Swellow
+    280, 281,      # Ralts, Kirlia
+    285,           # Shroomish
 ]
 
 CORE_ITEMS = [
@@ -39,6 +54,13 @@ def _pretty_name(sym: str) -> str:
 def export_battle_database() -> None:
     data_out = os.path.join(GODOT_DIR, "assets", "data")
     os.makedirs(data_out, exist_ok=True)
+
+    # Copy Gen 4/5 PokemonDS font
+    font_out = os.path.join(GODOT_DIR, "assets", "fonts")
+    os.makedirs(font_out, exist_ok=True)
+    font_src = "/home/antigravity/pokemon-nv/project/Pokemon Neuro Violet/Fonts/PokemonDS.ttf"
+    if os.path.exists(font_src):
+        shutil.copy2(font_src, os.path.join(font_out, "PokemonDS.ttf"))
 
     # 1. Types (18)
     types_out = {}
@@ -106,13 +128,13 @@ def export_battle_database() -> None:
     with open(os.path.join(data_out, "moves.json"), "w", encoding="utf-8") as f:
         json.dump(moves_out, f, ensure_ascii=False, separators=(",", ":"))
 
-    # 4. Kanto Pokemon (IDs 1..151)
+    # 4. Kanto + Johto + Hoenn Pokemon (IDs 1..386)
     pokemon_out = {}
     for p in sorted(glob.glob(os.path.join(STUDIO_DIR, "pokemon", "*.json"))):
         with open(p, "r", encoding="utf-8") as f:
             d = json.load(f)
         pid = int(d.get("id", 0))
-        if pid < 1 or pid > 151:
+        if pid < 1 or pid > 386:
             continue
         sym = d["dbSymbol"]
         f0 = d["forms"][0]

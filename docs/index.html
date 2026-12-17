@@ -95,21 +95,21 @@ body {
 
 		<script>
 		(function () {
-			const BUILD_VER = 'v2-battle-20261217';
+			const BUILD_VER = "v3-gen45-viridian-20261217";
 			const origFetch = window.fetch;
 			window.fetch = function (input, init) {
-				if (typeof input === 'string' && (input.endsWith('.pck') || input.endsWith('.wasm') || input.endsWith('.js'))) {
-					const sep = input.includes('?') ? '&' : '?';
-					input = input + sep + 'v=' + BUILD_VER;
-					init = Object.assign({}, init || {}, { cache: 'no-store' });
+				if (typeof input === "string" && (input.endsWith(".pck") || input.endsWith(".wasm") || input.endsWith(".js"))) {
+					const sep = input.includes("?") ? "&" : "?";
+					input = input + sep + "v=" + BUILD_VER;
+					init = Object.assign({}, init || {}, { cache: "no-store" });
 				}
 				return origFetch.call(this, input, init);
 			};
 		})();
 		</script>
-		<script src="index.js?v=v2-battle-20261217"></script>
+		<script src="index.js?v=v3-gen45-viridian-20261217"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":944288,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1391456,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

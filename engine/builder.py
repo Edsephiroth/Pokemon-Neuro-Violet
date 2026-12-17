@@ -332,6 +332,18 @@ class KantoMapBuilder:
             self.set_tile("Furniture_A_1", x, y, self.gid("TECH-Assets.tsx", lid))
             self.set_passage(x, y, PASSAGE_BLOCKED)
 
+    def paint_ledge_down(self, x0: int, y: int, length: int) -> None:
+        """Paint a classic Kanto one-way jump-down ledge (TECH-Nature 133/134/135 + SYSTAG_JUMP_DOWN)."""
+        for dx in range(length):
+            x = x0 + dx
+            if not self.in_bounds(x, y):
+                continue
+            lid = 133 if dx == 0 else (135 if dx == length - 1 else 134)
+            self.set_tile("♦_Mnt_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
+            self.set_systemtag(x, y, SYSTAG_JUMP_DOWN)
+            # Block walking onto ledge from south/left/right; Godot handles jumping over from north!
+            self.set_passage(x, y, PASSAGE_BLOCKED)
+
     def paint_stone_plaza(self, x0: int, y0: int, w: int, h: int) -> None:
         """Paint a neat stone plaza from TECH-Assets.tsx (tiles 106..397)."""
         for dy in range(h):

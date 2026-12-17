@@ -3,6 +3,7 @@ extends Node2D
 const TILE_SIZE := 32
 const WALK_DURATION := 0.21
 const RUN_DURATION := 0.12
+const JUMP_DURATION := 0.34
 const CHAR_SCALE := Vector2(1.35, 1.35)
 const CHAR_OFFSET := Vector2(-5.5, -14.0)
 
@@ -14,44 +15,47 @@ const DIR_INFO := {
 	"up":    {"vec": Vector2i(0, -1), "row": 3, "out_bit": 8, "in_bit": 1, "opp": "down"},
 }
 
-const WILD_POOL := [
-	{"id": "pidgey", "min_lv": 2, "max_lv": 4, "weight": 30},
-	{"id": "rattata", "min_lv": 2, "max_lv": 4, "weight": 30},
-	{"id": "caterpie", "min_lv": 2, "max_lv": 4, "weight": 15},
-	{"id": "weedle", "min_lv": 2, "max_lv": 4, "weight": 10},
-	{"id": "pikachu", "min_lv": 3, "max_lv": 5, "weight": 10},
-	{"id": "eevee", "min_lv": 4, "max_lv": 5, "weight": 5},
-]
-
+var ds_font: Font
+var current_map_id: String = "pallet_town"
 var map_data: Dictionary = {}
 var map_w: int = 0
 var map_h: int = 0
 var passages: Array = []
 var systemtags: Array = []
+var map_encounters: Array = []
+var warp_map: Dictionary = {} # Vector2i -> Dictionary
 
 var ground_sprite: Sprite2D
+var water_fx_layer: Node2D
 var overhead_sprite: Sprite2D
+var world_fx_layer: Node2D
 var player_node: Node2D
 var player_sprite: Sprite2D
 var camera: Camera2D
 
 var npc_nodes: Dictionary = {} # Vector2i -> Dictionary
 var interactable_map: Dictionary = {} # Vector2i -> Array[String]
+var water_sparkles: Array = []
+var water_anim_t: float = 0.0
 
 var player_grid: Vector2i = Vector2i(17, 14)
 var player_dir: String = "down"
 var is_moving: bool = false
+var is_jumping: bool = false
+var is_warping: bool = false
 var move_from: Vector2 = Vector2.ZERO
 var move_to: Vector2 = Vector2.ZERO
 var move_t: float = 0.0
 var move_duration: float = WALK_DURATION
 var step_parity: int = 0
 
-# Party, Bag & Battle state
+# Party, Bag, Battle & Summary state
 var party: Array = []
 var bag: Dictionary = {}
 var in_battle: bool = false
+var in_summary: bool = false
 var battle_ui: BattleUI
+var summary_ui: SummaryUI
 var overworld_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # Dialogue state
@@ -66,8 +70,11 @@ var touch_pad_root: Control
 
 # UI nodes
 var ui_layer: CanvasLayer
+var root_ui: Control
+var fade_rect: ColorRect
 var banner_panel: PanelContainer
 var banner_label: Label
+var status_panel: PanelContainer
 var status_label: Label
 var dialogue_panel: PanelContainer
 var dialogue_label: Label
@@ -76,6 +83,7 @@ var dialogue_hint: Label
 
 func _ready() -> void:
 	overworld_rng.randomize()
+	ds_font = load("res://assets/fonts/PokemonDS.ttf")
 	BattleDB.ensure_loaded()
 	_init_starter_team()
 	_build_world_nodes()
@@ -90,11 +98,11 @@ func _init_starter_team() -> void:
 		PokemonInstance.create("squirtle", 5, false, overworld_rng),
 	]
 	bag = {
-		"poke_ball": 10,
-		"great_ball": 5,
+		"poke_ball": 12,
+		"great_ball": 6,
 		"ultra_ball": 3,
 		"master_ball": 1,
-		"potion": 5,
+		"potion": 6,
 		"full_heal": 3,
 	}
 
@@ -104,6 +112,14 @@ func _build_world_nodes() -> void:
 	ground_sprite.centered = false
 	ground_sprite.z_index = 0
 	add_child(ground_sprite)
+
+	water_fx_layer = Node2D.new()
+	water_fx_layer.z_index = 1
+	add_child(water_fx_layer)
+
+	world_fx_layer = Node2D.new()
+	world_fx_layer.z_index = 6
+	add_child(world_fx_layer)
 
 	overhead_sprite = Sprite2D.new()
 	overhead_sprite.centered = false
@@ -131,7 +147,7 @@ func _build_world_nodes() -> void:
 	player_node.add_child(camera)
 
 
-func _make_style(bg: Color, border: Color, radius: int = 8, border_w: int = 2) -> StyleBoxFlat:
+func _make_style(bg: Color, border: Color, radius: int = 6, border_w: int = 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -139,59 +155,63 @@ func _make_style(bg: Color, border: Color, radius: int = 8, border_w: int = 2) -
 	sb.set_corner_radius_all(radius)
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
 	return sb
+
+
+func _ds_lbl(txt: String, sz: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = txt
+	if ds_font:
+		l.add_theme_font_override("font", ds_font)
+	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_color_override("font_color", col)
+	return l
 
 
 func _build_ui() -> void:
 	ui_layer = CanvasLayer.new()
 	add_child(ui_layer)
 
-	var root_ui := Control.new()
+	root_ui = Control.new()
 	root_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root_ui)
 
-	# Area name banner (top-left)
+	# Gen 4/5 Area Banner (top-left)
 	banner_panel = PanelContainer.new()
-	banner_panel.position = Vector2(12, 12)
-	banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.08, 0.11, 0.18, 0.88), Color(0.55, 0.78, 1.0, 0.9), 8, 2))
+	banner_panel.position = Vector2(10, 10)
+	banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.95, 0.96, 0.98, 0.94), Color(0.20, 0.34, 0.56), 6, 3))
 	root_ui.add_child(banner_panel)
 
-	banner_label = Label.new()
-	banner_label.text = "Cidade de Pallet"
-	banner_label.add_theme_font_size_override("font_size", 14)
-	banner_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	banner_label = _ds_lbl("Cidade de Pallet", 16, Color(0.12, 0.16, 0.24))
 	banner_panel.add_child(banner_label)
 
-	# Subtle status / tall grass / controls hint (top-right)
-	var status_panel := PanelContainer.new()
+	# Controls / status bar (top-right)
+	status_panel = PanelContainer.new()
 	status_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	status_panel.offset_left = -230
-	status_panel.offset_right = -12
-	status_panel.offset_top = 12
-	status_panel.offset_bottom = 42
-	status_panel.add_theme_stylebox_override("panel", _make_style(Color(0.08, 0.11, 0.18, 0.75), Color(0.4, 0.5, 0.65, 0.7), 6, 1))
+	status_panel.offset_left = -240
+	status_panel.offset_right = -10
+	status_panel.offset_top = 10
+	status_panel.offset_bottom = 38
+	status_panel.add_theme_stylebox_override("panel", _make_style(Color(0.08, 0.12, 0.20, 0.84), Color(0.45, 0.62, 0.85, 0.85), 6, 2))
 	root_ui.add_child(status_panel)
 
-	status_label = Label.new()
-	status_label.text = "WASD/Setas • Z/Espaço: A • X: Correr"
+	status_label = _ds_lbl("WASD/Setas | Z: A | X: Correr", 12, Color(0.90, 0.94, 1.0))
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	status_label.add_theme_font_size_override("font_size", 10)
-	status_label.add_theme_color_override("font_color", Color(0.85, 0.9, 0.98))
 	status_panel.add_child(status_label)
 
-	# Classic Pokemon Dialogue Box (bottom center)
+	# Gen 4/5 Dialogue Box (bottom)
 	dialogue_panel = PanelContainer.new()
 	dialogue_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	dialogue_panel.offset_left = 18
-	dialogue_panel.offset_right = -18
-	dialogue_panel.offset_top = -96
-	dialogue_panel.offset_bottom = -12
+	dialogue_panel.offset_left = 16
+	dialogue_panel.offset_right = -16
+	dialogue_panel.offset_top = -94
+	dialogue_panel.offset_bottom = -10
 	dialogue_panel.visible = false
 	dialogue_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	dialogue_panel.add_theme_stylebox_override("panel", _make_style(Color(0.97, 0.98, 1.0, 0.97), Color(0.18, 0.25, 0.42, 1.0), 10, 3))
+	dialogue_panel.add_theme_stylebox_override("panel", _make_style(Color(0.96, 0.97, 0.98, 0.98), Color(0.22, 0.34, 0.56), 8, 3))
 	dialogue_panel.gui_input.connect(func(ev: InputEvent):
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
 			_handle_interact()
@@ -201,33 +221,28 @@ func _build_ui() -> void:
 	var vbox := VBoxContainer.new()
 	dialogue_panel.add_child(vbox)
 
-	dialogue_label = Label.new()
+	dialogue_label = _ds_lbl("", 16, Color(0.10, 0.13, 0.20))
 	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue_label.custom_minimum_size = Vector2(0, 48)
-	dialogue_label.add_theme_font_size_override("font_size", 14)
-	dialogue_label.add_theme_color_override("font_color", Color(0.1, 0.13, 0.2))
 	vbox.add_child(dialogue_label)
 
-	dialogue_hint = Label.new()
-	dialogue_hint.text = ">> Toque aqui, aperte A ou pressione Z / Espaco"
+	dialogue_hint = _ds_lbl(">> Toque aqui, aperte A ou Z / Espaco", 12, Color(0.30, 0.44, 0.68))
 	dialogue_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	dialogue_hint.add_theme_font_size_override("font_size", 10)
-	dialogue_hint.add_theme_color_override("font_color", Color(0.35, 0.45, 0.65))
 	vbox.add_child(dialogue_hint)
 
-	# Virtual Touch Controls (Android + Mouse clickable)
+	# Virtual Touch Controls + Quick HUD Buttons
 	touch_pad_root = Control.new()
-	touch_pad_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	touch_pad_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	touch_pad_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_ui.add_child(touch_pad_root)
 
-	# D-Pad container (bottom-left)
+	# D-Pad (bottom-left)
 	var dpad := Control.new()
 	dpad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	dpad.offset_left = 16
-	dpad.offset_top = -148
-	dpad.offset_right = 148
-	dpad.offset_bottom = -16
+	dpad.offset_left = 14
+	dpad.offset_top = -146
+	dpad.offset_right = 146
+	dpad.offset_bottom = -14
 	touch_pad_root.add_child(dpad)
 
 	_add_dir_btn(dpad, "^", "up", Vector2(44, 0), Vector2(44, 44))
@@ -235,38 +250,57 @@ func _build_ui() -> void:
 	_add_dir_btn(dpad, "<", "left", Vector2(0, 44), Vector2(44, 44))
 	_add_dir_btn(dpad, ">", "right", Vector2(88, 44), Vector2(44, 44))
 
-	# Action buttons container (bottom-right)
+	# Action buttons (bottom-right)
 	var actions := Control.new()
 	actions.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	actions.offset_left = -148
-	actions.offset_top = -128
-	actions.offset_right = -16
-	actions.offset_bottom = -16
+	actions.offset_top = -126
+	actions.offset_right = -14
+	actions.offset_bottom = -14
 	touch_pad_root.add_child(actions)
 
-	var btn_b := _make_action_btn("B", Color(0.22, 0.45, 0.78, 0.82), Vector2(0, 44), Vector2(54, 54))
+	var btn_b := _make_action_btn("B", Color(0.22, 0.45, 0.78, 0.85), Vector2(0, 44), Vector2(54, 54))
 	btn_b.button_down.connect(func(): touch_run = true)
 	btn_b.button_up.connect(func(): touch_run = false)
 	actions.add_child(btn_b)
 
-	var btn_a := _make_action_btn("A", Color(0.82, 0.24, 0.3, 0.88), Vector2(68, 12), Vector2(58, 58))
+	var btn_a := _make_action_btn("A", Color(0.82, 0.24, 0.3, 0.90), Vector2(68, 12), Vector2(58, 58))
 	btn_a.pressed.connect(func(): _handle_interact())
 	actions.add_child(btn_a)
 
-	# Quick Wild Battle test button (top-right, below status bar)
+	# Quick HUD Buttons (top-right, below status bar): "Sumario" + "Batalha!"
+	var btn_sum := Button.new()
+	btn_sum.text = "Sumario"
+	btn_sum.focus_mode = Control.FOCUS_NONE
+	btn_sum.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_sum.offset_left = -188
+	btn_sum.offset_right = -104
+	btn_sum.offset_top = 44
+	btn_sum.offset_bottom = 72
+	if ds_font:
+		btn_sum.add_theme_font_override("font", ds_font)
+	btn_sum.add_theme_font_size_override("font_size", 13)
+	btn_sum.add_theme_stylebox_override("normal", _make_style(Color(0.18, 0.52, 0.36, 0.94), Color(0.85, 1.0, 0.9, 0.9), 6, 2))
+	btn_sum.pressed.connect(func():
+		if not in_battle and not dialogue_active and not is_warping:
+			_open_summary(0)
+	)
+	touch_pad_root.add_child(btn_sum)
+
 	var btn_battle := Button.new()
 	btn_battle.text = "Batalha!"
 	btn_battle.focus_mode = Control.FOCUS_NONE
 	btn_battle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	btn_battle.offset_left = -98
-	btn_battle.offset_right = -12
-	btn_battle.offset_top = 48
-	btn_battle.offset_bottom = 76
-	btn_battle.add_theme_font_size_override("font_size", 11)
-	btn_battle.add_theme_stylebox_override("normal", _make_style(Color(0.76, 0.2, 0.24, 0.92), Color(1, 0.9, 0.7, 0.9), 6, 1))
-	btn_battle.add_theme_stylebox_override("hover", _make_style(Color(0.88, 0.28, 0.32, 0.98), Color(1, 1, 1, 1.0), 6, 1))
+	btn_battle.offset_right = -10
+	btn_battle.offset_top = 44
+	btn_battle.offset_bottom = 72
+	if ds_font:
+		btn_battle.add_theme_font_override("font", ds_font)
+	btn_battle.add_theme_font_size_override("font_size", 13)
+	btn_battle.add_theme_stylebox_override("normal", _make_style(Color(0.78, 0.22, 0.26, 0.94), Color(1, 0.92, 0.75, 0.9), 6, 2))
 	btn_battle.pressed.connect(func():
-		if not in_battle and not dialogue_active:
+		if not in_battle and not dialogue_active and not is_warping:
 			_trigger_wild_encounter()
 	)
 	touch_pad_root.add_child(btn_battle)
@@ -274,7 +308,25 @@ func _build_ui() -> void:
 	# Battle UI overlay
 	battle_ui = BattleUI.new()
 	battle_ui.battle_finished.connect(_on_battle_finished)
+	battle_ui.open_summary_requested.connect(func(idx: int): _open_summary(idx))
 	root_ui.add_child(battle_ui)
+
+	# Summary UI overlay (on top of both Overworld and Battle)
+	summary_ui = SummaryUI.new()
+	summary_ui.closed.connect(func(): in_summary = false)
+	root_ui.add_child(summary_ui)
+
+	# Screen fade overlay for map transitions
+	fade_rect = ColorRect.new()
+	fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade_rect.color = Color(0, 0, 0, 0)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ui.add_child(fade_rect)
+
+
+func _open_summary(idx: int) -> void:
+	in_summary = true
+	summary_ui.open(party, idx)
 
 
 func _add_dir_btn(parent: Control, label: String, dir_key: String, pos: Vector2, sz: Vector2) -> void:
@@ -283,10 +335,12 @@ func _add_dir_btn(parent: Control, label: String, dir_key: String, pos: Vector2,
 	b.position = pos
 	b.size = sz
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 16)
-	b.add_theme_stylebox_override("normal", _make_style(Color(0.12, 0.16, 0.24, 0.72), Color(0.75, 0.82, 0.95, 0.65), 10, 2))
-	b.add_theme_stylebox_override("pressed", _make_style(Color(0.28, 0.46, 0.78, 0.92), Color(1, 1, 1, 0.9), 10, 2))
-	b.add_theme_stylebox_override("hover", _make_style(Color(0.18, 0.24, 0.36, 0.82), Color(0.85, 0.9, 1.0, 0.8), 10, 2))
+	if ds_font:
+		b.add_theme_font_override("font", ds_font)
+	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_stylebox_override("normal", _make_style(Color(0.12, 0.16, 0.24, 0.74), Color(0.75, 0.84, 0.98, 0.7), 10, 2))
+	b.add_theme_stylebox_override("pressed", _make_style(Color(0.28, 0.48, 0.80, 0.94), Color(1, 1, 1, 0.95), 10, 2))
+	b.add_theme_stylebox_override("hover", _make_style(Color(0.18, 0.24, 0.36, 0.84), Color(0.85, 0.92, 1.0, 0.85), 10, 2))
 	b.button_down.connect(func(): touch_dirs[dir_key] = true)
 	b.button_up.connect(func(): touch_dirs[dir_key] = false)
 	parent.add_child(b)
@@ -298,14 +352,17 @@ func _make_action_btn(label: String, col: Color, pos: Vector2, sz: Vector2) -> B
 	b.position = pos
 	b.size = sz
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 18)
-	b.add_theme_stylebox_override("normal", _make_style(col, Color(1, 1, 1, 0.85), 28, 2))
+	if ds_font:
+		b.add_theme_font_override("font", ds_font)
+	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_stylebox_override("normal", _make_style(col, Color(1, 1, 1, 0.88), 28, 2))
 	b.add_theme_stylebox_override("pressed", _make_style(col.lightened(0.25), Color(1, 1, 1, 1.0), 28, 2))
 	b.add_theme_stylebox_override("hover", _make_style(col.lightened(0.1), Color(1, 1, 1, 0.95), 28, 2))
 	return b
 
 
-func load_map(map_id: String) -> void:
+func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), override_dir: String = "down") -> void:
+	current_map_id = map_id
 	var base := "res://assets/maps/%s/" % map_id
 	var f := FileAccess.open(base + "map_data.json", FileAccess.READ)
 	if f == null:
@@ -318,20 +375,39 @@ func load_map(map_id: String) -> void:
 	map_h = int(map_data["height"])
 	passages = map_data["passages"]
 	systemtags = map_data["systemtags"]
+	map_encounters = map_data.get("encounters", [])
 
 	ground_sprite.texture = load(base + "ground.png")
 	overhead_sprite.texture = load(base + "overhead.png")
 
-	# Clear previous NPCs
+	# Clear previous NPCs, warps, water sparkles
 	for entry in npc_nodes.values():
 		if is_instance_valid(entry["node"]):
 			entry["node"].queue_free()
 	npc_nodes.clear()
 	interactable_map.clear()
+	warp_map.clear()
+	for c in water_fx_layer.get_children():
+		c.queue_free()
+	water_sparkles.clear()
+
+	# Spawn subtle animated water shimmer tiles on Water systemtags (15=Pond, 21=Sea)
+	for y in range(map_h):
+		for x in range(map_w):
+			var st := int(systemtags[y][x])
+			if (st == 15 or st == 21) and ((x + y) % 2 == 0):
+				var wrect := ColorRect.new()
+				wrect.size = Vector2(14, 3)
+				wrect.color = Color(0.82, 0.95, 1.0, 0.45)
+				wrect.position = Vector2(x * TILE_SIZE + 8, y * TILE_SIZE + 14)
+				water_fx_layer.add_child(wrect)
+				water_sparkles.append({"node": wrect, "base_x": wrect.position.x, "phase": float(x * 0.7 + y * 0.5)})
+
+	for wp in map_data.get("warps", []):
+		warp_map[Vector2i(int(wp["x"]), int(wp["y"]))] = wp
 
 	for inter in map_data.get("interactables", []):
-		var k := Vector2i(int(inter["x"]), int(inter["y"]))
-		interactable_map[k] = inter["lines"]
+		interactable_map[Vector2i(int(inter["x"]), int(inter["y"]))] = inter["lines"]
 
 	for npc in map_data.get("npcs", []):
 		var gx := int(npc["x"])
@@ -356,16 +432,20 @@ func load_map(map_id: String) -> void:
 			"dir": ndir,
 		}
 
-	var spw: Array = map_data.get("spawn", [17, 14])
-	player_grid = Vector2i(int(spw[0]), int(spw[1]))
+	if override_spawn.x >= 0:
+		player_grid = override_spawn
+	else:
+		var spw: Array = map_data.get("spawn", [17, 14])
+		player_grid = Vector2i(int(spw[0]), int(spw[1]))
 	player_node.position = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
-	player_dir = "down"
+	player_dir = override_dir
 	_set_player_frame(0)
 
 	camera.limit_left = 0
 	camera.limit_top = 0
 	camera.limit_right = map_w * TILE_SIZE
 	camera.limit_bottom = map_h * TILE_SIZE
+	camera.reset_smoothing()
 
 	banner_label.text = map_data.get("name", map_id)
 
@@ -375,14 +455,14 @@ func _set_player_frame(col: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if in_battle:
+	if in_battle or in_summary or is_warping:
 		return
 	if event.is_action_pressed("interact"):
 		_handle_interact()
 
 
 func _handle_interact() -> void:
-	if in_battle:
+	if in_battle or in_summary or is_warping:
 		return
 	if dialogue_active:
 		dialogue_index += 1
@@ -403,10 +483,11 @@ func _handle_interact() -> void:
 		var opp: String = DIR_INFO[player_dir]["opp"]
 		npc_entry["node"].frame = DIR_INFO[opp]["row"] * 4
 		var lines: Array = npc_entry["lines"].duplicate()
-		if npc_entry.get("id", "") == "prof_oak":
+		var nid: String = str(npc_entry.get("id", ""))
+		if nid == "prof_oak" or nid == "nurse_joy":
 			for m in party:
 				m.heal_full()
-			lines.append("Seus Pokemon foram totalmente curados pelo Prof. Carvalho!")
+			lines.append("Seus Pokemon foram totalmente curados!")
 		_start_dialogue(lines)
 	elif interactable_map.has(target):
 		_start_dialogue(interactable_map[target])
@@ -453,19 +534,57 @@ func _can_move(from_cell: Vector2i, dir_key: String) -> bool:
 	return true
 
 
+func _can_jump_ledge_down(from_cell: Vector2i) -> bool:
+	var ledge := from_cell + Vector2i(0, 1)
+	var land := from_cell + Vector2i(0, 2)
+	if land.y >= map_h or npc_nodes.has(land):
+		return false
+	if int(systemtags[ledge.y][ledge.x]) != 24:
+		return false
+	return int(passages[land.y][land.x]) != 15
+
+
+func _spawn_grass_rustle(cell: Vector2i) -> void:
+	var base := Vector2(cell.x * TILE_SIZE + 16, cell.y * TILE_SIZE + 22)
+	for i in range(5):
+		var leaf := ColorRect.new()
+		leaf.size = Vector2(5, 5)
+		leaf.color = Color(0.24, 0.72, 0.34) if i % 2 == 0 else Color(0.45, 0.88, 0.42)
+		leaf.position = base + Vector2(randf_range(-8, 8), randf_range(-4, 4))
+		world_fx_layer.add_child(leaf)
+		var dest := leaf.position + Vector2(randf_range(-16, 16), randf_range(-18, -6))
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(leaf, "position", dest, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(leaf, "modulate:a", 0.0, 0.28)
+		tw.chain().tween_callback(leaf.queue_free)
+
+
 func _process(delta: float) -> void:
-	if dialogue_active or in_battle:
+	# Animate water shimmer tiles smoothly
+	water_anim_t += delta
+	for entry in water_sparkles:
+		var node: ColorRect = entry["node"]
+		var ph: float = float(entry["phase"])
+		node.position.x = float(entry["base_x"]) + sin(water_anim_t * 2.4 + ph) * 3.5
+		node.modulate.a = 0.25 + 0.35 * (0.5 + 0.5 * sin(water_anim_t * 3.1 + ph))
+
+	if dialogue_active or in_battle or in_summary or is_warping:
 		return
 
 	if is_moving:
 		move_t += delta / move_duration
 		if move_t >= 1.0:
 			is_moving = false
+			is_jumping = false
+			player_sprite.offset = CHAR_OFFSET
 			player_node.position = move_to
 			_set_player_frame(0)
 			_on_step_finished()
 		else:
 			player_node.position = move_from.lerp(move_to, move_t)
+			if is_jumping:
+				var arc := sin(move_t * PI) * 20.0
+				player_sprite.offset = CHAR_OFFSET + Vector2(0, -arc)
 			var anim_col := 1 if (step_parity == 0) else 3
 			_set_player_frame(anim_col if move_t < 0.7 else 0)
 		return
@@ -473,7 +592,17 @@ func _process(delta: float) -> void:
 	var req_dir := _get_input_dir()
 	if req_dir != "":
 		player_dir = req_dir
-		if _can_move(player_grid, req_dir):
+		if req_dir == "down" and _can_jump_ledge_down(player_grid):
+			is_jumping = true
+			move_duration = JUMP_DURATION
+			move_from = player_node.position
+			player_grid += Vector2i(0, 2)
+			move_to = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
+			move_t = 0.0
+			step_parity = 1 - step_parity
+			is_moving = true
+			_set_player_frame(1)
+		elif _can_move(player_grid, req_dir):
 			var running := Input.is_action_pressed("run") or touch_run
 			move_duration = RUN_DURATION if running else WALK_DURATION
 			move_from = player_node.position
@@ -488,22 +617,45 @@ func _process(delta: float) -> void:
 
 
 func _on_step_finished() -> void:
+	# Check map warp first!
+	if warp_map.has(player_grid):
+		var wp: Dictionary = warp_map[player_grid]
+		_warp_to(str(wp["to_map"]), Vector2i(int(wp["to_x"]), int(wp["to_y"])), str(wp.get("to_dir", "down")))
+		return
+
 	var tag: int = int(systemtags[player_grid.y][player_grid.x])
 	if tag == 5 or tag == 6:
-		status_label.text = "Grama Alta! Cuidado com Pokemon selvagens!"
+		_spawn_grass_rustle(player_grid)
+		status_label.text = "Grama Alta! Pokemon selvagens!"
 		if overworld_rng.randf() < 0.22:
 			_trigger_wild_encounter()
 	else:
-		status_label.text = "WASD/Setas • Z/Espaco: A • X: Correr"
+		status_label.text = "WASD/Setas | Z: A | X: Correr"
+
+
+func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> void:
+	is_warping = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	var tw := create_tween()
+	tw.tween_property(fade_rect, "color:a", 1.0, 0.18)
+	await tw.finished
+	load_map(target_map, target_pos, target_dir)
+	var tw2 := create_tween()
+	tw2.tween_property(fade_rect, "color:a", 0.0, 0.22)
+	await tw2.finished
+	is_warping = false
 
 
 func _pick_wild_mon() -> PokemonInstance:
+	var pool: Array = map_encounters
+	if pool.is_empty():
+		pool = [{"id": "pidgey", "min_lv": 2, "max_lv": 4, "weight": 50}, {"id": "sentret", "min_lv": 2, "max_lv": 4, "weight": 50}]
 	var total_w := 0
-	for e in WILD_POOL:
+	for e in pool:
 		total_w += int(e["weight"])
-	var roll := overworld_rng.randi_range(1, total_w)
+	var roll := overworld_rng.randi_range(1, maxi(1, total_w))
 	var acc := 0
-	for e in WILD_POOL:
+	for e in pool:
 		acc += int(e["weight"])
 		if roll <= acc:
 			var lv := overworld_rng.randi_range(int(e["min_lv"]), int(e["max_lv"]))
@@ -517,6 +669,7 @@ func _trigger_wild_encounter() -> void:
 	touch_run = false
 	touch_pad_root.visible = false
 	banner_panel.visible = false
+	status_panel.visible = false
 	var wild_mon := _pick_wild_mon()
 	battle_ui.start_wild_battle(party, bag, wild_mon)
 
@@ -525,5 +678,5 @@ func _on_battle_finished(_result: String) -> void:
 	in_battle = false
 	touch_pad_root.visible = true
 	banner_panel.visible = true
+	status_panel.visible = true
 	status_label.text = "Time: %d Pokemon | WASD/Setas" % party.size()
-
