@@ -246,7 +246,11 @@ class KantoMapBuilder:
                 else:
                     lid = 116
                 self.set_tile("Tall_grass_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
-                self.set_systemtag(x, y, SYSTAG_GRASS)
+                # Shrink tall grass hitbox slightly so bottom visual lip never triggers outside the grass
+                is_inner_y = (dy < h - 1) if h >= 3 else True
+                is_inner_x = (dx > 0 and dx < w - 1) if w >= 5 else True
+                if is_inner_y and is_inner_x:
+                    self.set_systemtag(x, y, SYSTAG_GRASS)
                 # Top lip above top row
                 if dy == 0 and self.in_bounds(x, y - 1):
                     top_lid = 67 if dx == 0 else (69 if dx == w - 1 else 68)

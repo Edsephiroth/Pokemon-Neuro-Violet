@@ -384,7 +384,6 @@ def export_battle_database() -> None:
         _add_item(s, "evo_item")
     for s in HELD_ITEMS:
         _add_item(s, "held")
-    _add_item("bike", "key", override_sym="bicycle")
     _add_item("exp_share", "key")
     # Add Linking Cord for single-player trade evolutions (Machoke, Haunter, Kadabra, Graveler, etc.)
     items_out["linking_cord"] = {

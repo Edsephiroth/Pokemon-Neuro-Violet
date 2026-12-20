@@ -4,21 +4,22 @@ extends Control
 signal closed
 signal open_pokemon_requested
 signal open_pokedex_requested
+signal open_town_map_requested
 signal save_requested
 signal toggle_audio_requested
-signal toggle_bike_requested
 signal toggle_exp_share_requested
 signal pokedex_updated(dex_id: int, is_caught: bool)
+signal evolution_requested(old_dex_id: int, old_name: String, new_dex_id: int, new_name: String, is_shiny: bool)
+signal use_hm_requested(hm_move: String)
 
 var ds_font: Font
 var party: Array = []
 var bag: Dictionary = {}
 var current_zone_id: String = "pallet_town"
 var bgm_muted: bool = false
-var bike_on: bool = false
 var exp_share_on: bool = false
 
-# Navigation state: "grid", "bag", "map", "options", "debug"
+# Navigation state: "grid", "bag", "hms", "options", "debug"
 var active_sub: String = "grid"
 var active_bag_tab: String = "ball"
 var active_debug_tab: String = "pokemon"
@@ -42,11 +43,11 @@ const MENU_DEFS := [
 	{"id": "pokemon", "label": "POKEMON",  "icon": "PKM", "accent": Color(0.90, 0.22, 0.24), "desc": "Ver time, Sumario (Nature, Habilidade, Item, IVs, EVs e golpes)"},
 	{"id": "bag",     "label": "BAG",      "icon": "BAG", "accent": Color(0.92, 0.56, 0.14), "desc": "Pokebolas, Cura, Pedras Evolutivas, Held Items, TMs/HMs e Key Items"},
 	{"id": "pokedex", "label": "POKEDEX",  "icon": "DEX", "accent": Color(0.68, 0.26, 0.86), "desc": "Pokedex oficial com descricoes, peso, altura, cor, pegada e som"},
-	{"id": "map",     "label": "TOWN MAP", "icon": "MAP", "accent": Color(0.20, 0.74, 0.34), "desc": "Mapa unificado de Kanto (Pallet -> Rota 1 -> Viridian)"},
+	{"id": "map",     "label": "TOWN MAP", "icon": "MAP", "accent": Color(0.20, 0.74, 0.34), "desc": "Mapa interativo de Kanto com seta controlada pelo jogador"},
 	{"id": "save",    "label": "SAVE",     "icon": "SAV", "accent": Color(0.18, 0.72, 0.88), "desc": "Salvar seu progresso, time, itens e Pokedex"},
-	{"id": "bike",    "label": "BIKE",     "icon": "BIK", "accent": Color(0.92, 0.36, 0.56), "desc": "Ativar ou desativar a Bicicleta (atalho: tecla C)"},
+	{"id": "hms",     "label": "HMs",      "icon": "HM",  "accent": Color(0.16, 0.62, 0.52), "desc": "Ativar Cut, Surf ou Rock Smash (fique de frente para o obstaculo!)"},
 	{"id": "options", "label": "OPTIONS",  "icon": "OPT", "accent": Color(0.28, 0.42, 0.86), "desc": "Configurar Som ON/OFF, Exp. Share e controles"},
-	{"id": "debug",   "label": "DEBUG",    "icon": "DBG", "accent": Color(0.16, 0.18, 0.24), "desc": "Menu Debug: pegar qualquer Pokemon (1-807) e qualquer Item"},
+	{"id": "debug",   "label": "DEBUG",    "icon": "DBG", "accent": Color(0.16, 0.18, 0.24), "desc": "Menu Debug: pegar qualquer Pokemon (1-807) e qualquer Item/TM/HM"},
 ]
 
 
@@ -252,12 +253,11 @@ func _build_layout() -> void:
 	scroll.add_child(sub_content)
 
 
-func open(p_party: Array, p_bag: Dictionary, zone_id: String, is_muted: bool, is_bike: bool = false, is_exp_share: bool = false) -> void:
+func open(p_party: Array, p_bag: Dictionary, zone_id: String, is_muted: bool, is_exp_share: bool = false) -> void:
 	party = p_party
 	bag = p_bag
 	current_zone_id = zone_id
 	bgm_muted = is_muted
-	bike_on = is_bike
 	exp_share_on = is_exp_share
 	cursor_idx = 0
 	visible = true
@@ -349,17 +349,13 @@ func _activate_menu_item(id: String) -> void:
 			visible = false
 			open_pokedex_requested.emit()
 		"map":
-			_open_map_sub()
+			visible = false
+			open_town_map_requested.emit()
 		"save":
 			save_requested.emit()
 			objective_lbl.text = "PROGRESSO SALVO! Time, Bag, Key Items e Pokedex guardados."
-		"bike":
-			if int(bag.get("bicycle", 0)) > 0:
-				bike_on = not bike_on
-				toggle_bike_requested.emit()
-				objective_lbl.text = "BICICLETA: %s!" % ("ATIVADA (Velocidade 2x)" if bike_on else "DESATIVADA")
-			else:
-				objective_lbl.text = "Voce ainda nao tem a Bicicleta! Pegue-a no Menu DEBUG ou Key Items."
+		"hms":
+			_open_hms_sub()
 		"options":
 			_open_options_sub()
 		"debug":
@@ -458,28 +454,24 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 		var info_col := VBoxContainer.new()
 		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info_col)
-		info_col.add_child(_lbl("%s   x%d" % [title_txt, qty], 14, Color(0.10, 0.14, 0.22)))
+		info_col.add_child(_lbl("%s   x%d" % [title_txt, qty], 15, Color(0.10, 0.14, 0.22)))
 		var desc_s := str(it.get("desc", ""))
 		if desc_s != "":
-			var dl := _lbl(desc_s.substr(0, 95), 11, Color(0.34, 0.38, 0.46))
+			var dl := _lbl(desc_s.substr(0, 110), 14, Color(0.32, 0.36, 0.44))
 			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			info_col.add_child(dl)
 
 		var sym_copy: String = sym
 		if tab == "key":
-			var is_active_key := (sym_copy == "bicycle" and bike_on) or (sym_copy == "exp_share" and exp_share_on)
+			var is_active_key := (sym_copy == "exp_share" and exp_share_on)
 			var kb := Button.new()
 			kb.text = "LIGADO" if is_active_key else "DESLIGADO"
 			kb.focus_mode = Control.FOCUS_NONE
 			if ds_font: kb.add_theme_font_override("font", ds_font)
-			kb.add_theme_font_size_override("font_size", 12)
+			kb.add_theme_font_size_override("font_size", 13)
 			_style_btn(kb, Color(0.16, 0.64, 0.36) if is_active_key else Color(0.42, 0.46, 0.54), Color(1, 1, 1), Color(1, 1, 1), 8, 1, 10, 3)
 			kb.pressed.connect(func():
-				if sym_copy == "bicycle":
-					bike_on = not bike_on
-					toggle_bike_requested.emit()
-					_open_bag_sub("key", "Bicicleta %s!" % ("ATIVADA (2x velocidade)" if bike_on else "DESATIVADA"))
-				elif sym_copy == "exp_share":
+				if sym_copy == "exp_share":
 					exp_share_on = not exp_share_on
 					toggle_exp_share_requested.emit()
 					_open_bag_sub("key", "Exp. Share %s!" % ("LIGADO (todo o time ganha EXP)" if exp_share_on else "DESLIGADO"))
@@ -570,9 +562,13 @@ func _apply_bag_item_to_mon(item_sym: String, tab: String, m: PokemonInstance) -
 				return
 			bag[item_sym] = int(bag[item_sym]) - 1
 			var prev_id := m.dex_id
+			var prev_nm := m.nickname
 			var logs := m.level_up_once()
 			if m.dex_id != prev_id:
 				pokedex_updated.emit(m.dex_id, true)
+				visible = false
+				evolution_requested.emit(prev_id, prev_nm, m.dex_id, m.nickname, m.shiny)
+				return
 			_open_bag_sub(tab, " | ".join(logs))
 			return
 		elif item_sym == "revive" or item_sym == "max_revive":
@@ -604,9 +600,12 @@ func _apply_bag_item_to_mon(item_sym: String, tab: String, m: PokemonInstance) -
 		var target := m.can_evolve_with_item(item_sym)
 		if target != "":
 			bag[item_sym] = int(bag[item_sym]) - 1
-			var msg := m.evolve_to(target)
+			var prev_id := m.dex_id
+			var prev_nm := m.nickname
+			m.evolve_to(target)
 			pokedex_updated.emit(m.dex_id, true)
-			_open_bag_sub(tab, msg)
+			visible = false
+			evolution_requested.emit(prev_id, prev_nm, m.dex_id, m.nickname, m.shiny)
 			return
 	elif tab == "held":
 		if m.held_item != "":
@@ -659,7 +658,6 @@ func _open_debug_sub(tab: String = "pokemon", feedback: String = "") -> void:
 	_add_tab_btn("Pegar Pokemon (1-807)", tab == "pokemon", func(): _open_debug_sub("pokemon"))
 	_add_tab_btn("Pegar Itens", tab == "items", func(): _open_debug_sub("items"))
 	_add_tab_btn("Kit Completo Debug!", false, func():
-		bag["bicycle"] = 1
 		bag["exp_share"] = 1
 		for k in ["poke_ball", "great_ball", "ultra_ball", "master_ball", "quick_ball", "potion", "super_potion", "hyper_potion", "full_restore", "revive", "full_heal", "rare_candy"]:
 			bag[k] = maxi(int(bag.get(k, 0)), 20)
@@ -667,10 +665,10 @@ func _open_debug_sub(tab: String = "pokemon", feedback: String = "") -> void:
 			bag[st] = maxi(int(bag.get(st, 0)), 5)
 		for hi in ["leftovers", "oran_berry", "sitrus_berry", "choice_band", "choice_specs", "life_orb", "focus_sash", "eviolite", "everstone", "lucky_egg", "charcoal", "mystic_water", "miracle_seed", "magnet"]:
 			bag[hi] = maxi(int(bag.get(hi, 0)), 3)
-		for tm in ["tm13", "tm24", "tm26", "tm29", "tm35", "hm01", "hm03"]:
-			if BattleDB.items.has(tm):
-				bag[tm] = 1
-		_open_debug_sub(tab, "Kit Completo adicionado! Bike, Exp. Share, Master Balls, Pedras, Held Items, Rare Candies e TMs!")
+		for sym in BattleDB.items.keys():
+			if str(BattleDB.items[sym].get("category", "")) == "tm":
+				bag[sym] = 1
+		_open_debug_sub(tab, "Kit Completo adicionado! Exp. Share, Master Balls, Pedras, Held Items, Rare Candies e TODOS os 109 TMs e HMs!")
 	)
 
 	if feedback != "":
@@ -842,25 +840,51 @@ func _open_debug_sub(tab: String = "pokemon", feedback: String = "") -> void:
 			row.add_child(gb)
 
 
-func _open_map_sub() -> void:
-	active_sub = "map"
+func _open_hms_sub() -> void:
+	active_sub = "hms"
 	main_grid_root.visible = false
 	sub_panel.visible = true
-	sub_title_lbl.text = "TOWN MAP — KANTO UNIFICADO (SEM LOADING)"
+	sub_title_lbl.text = "HMs DE CAMPO (FIQUE DE FRENTE PARA O OBSTACULO)"
 	_clear_sub()
 
-	var areas := [
-		{"id": "viridian_city", "name": "Cidade de Viridian", "info": "Centro Pokemon, Poke Mart, Ginasio e Escola de Treinadores"},
-		{"id": "route_1",       "name": "Rota 1",             "info": "Degraus pulaveis + Pokemon classicos de Kanto na grama alta"},
-		{"id": "pallet_town",   "name": "Cidade de Pallet",   "info": "Sua cidade natal e Laboratorio do Prof. Carvalho"},
+	sub_content.add_child(_lbl("Ative um HM aprendido por um Pokemon do seu time. Voce precisa estar exatamente na frente e olhando para a arvore/pedra/agua!", 15, Color(0.18, 0.24, 0.34)))
+
+	var hm_defs := [
+		{"move": "cut",        "label": "HM01 Cut (Cortar arvore fina)"},
+		{"move": "surf",       "label": "HM03 Surf (Navegar na agua)"},
+		{"move": "rock_smash", "label": "HM06 Rock Smash (Quebrar pedra rachada)"},
 	]
-	for a in areas:
-		var is_here: bool = (str(a["id"]) == current_zone_id)
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", _pill(Color(0.88, 0.22, 0.30) if is_here else Color(0.88, 0.92, 0.96), Color(0.14, 0.18, 0.26), 10, 2, 12, 6))
-		sub_content.add_child(card)
-		var txt := ("%s  [VOCE ESTA AQUI]\n%s" if is_here else "%s\n%s") % [str(a["name"]), str(a["info"])]
-		card.add_child(_lbl(txt, 14, Color(1, 1, 1) if is_here else Color(0.14, 0.18, 0.26)))
+	for hd in hm_defs:
+		var mv: String = str(hd["move"])
+		var learner_name := ""
+		for m in party:
+			for slot in m.moves:
+				if str(slot["id"]) == mv:
+					learner_name = m.nickname
+					break
+			if learner_name != "":
+				break
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		sub_content.add_child(row)
+		var lb := _lbl("%s — %s" % [str(hd["label"]), ("Aprendido por " + learner_name) if learner_name != "" else "Nenhum Pokemon do time sabe"], 15, Color(0.10, 0.14, 0.22))
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(lb)
+
+		var ub := Button.new()
+		ub.text = "Ativar" if learner_name != "" else "Indisponivel"
+		ub.disabled = (learner_name == "")
+		ub.focus_mode = Control.FOCUS_NONE
+		if ds_font: ub.add_theme_font_override("font", ds_font)
+		ub.add_theme_font_size_override("font_size", 14)
+		_style_btn(ub, Color(0.16, 0.62, 0.42) if learner_name != "" else Color(0.55, 0.58, 0.64), Color(1, 1, 1), Color(1, 1, 1), 8, 1, 12, 4)
+		var mv_c := mv
+		ub.pressed.connect(func():
+			visible = false
+			use_hm_requested.emit(mv_c)
+		)
+		row.add_child(ub)
 
 
 func _open_options_sub() -> void:
@@ -874,7 +898,7 @@ func _open_options_sub() -> void:
 	audio_btn.text = "Musica / Som: " + ("DESLIGADO" if bgm_muted else "LIGADO")
 	audio_btn.focus_mode = Control.FOCUS_NONE
 	if ds_font: audio_btn.add_theme_font_override("font", ds_font)
-	audio_btn.add_theme_font_size_override("font_size", 14)
+	audio_btn.add_theme_font_size_override("font_size", 15)
 	_style_btn(audio_btn, Color(0.16, 0.44, 0.74), Color(1, 1, 1), Color(1, 1, 1), 10, 2, 12, 6)
 	audio_btn.pressed.connect(func():
 		bgm_muted = not bgm_muted
@@ -887,7 +911,7 @@ func _open_options_sub() -> void:
 	exp_btn.text = "Exp. Share (Key Item): " + ("LIGADO" if exp_share_on else "DESLIGADO")
 	exp_btn.focus_mode = Control.FOCUS_NONE
 	if ds_font: exp_btn.add_theme_font_override("font", ds_font)
-	exp_btn.add_theme_font_size_override("font_size", 14)
+	exp_btn.add_theme_font_size_override("font_size", 15)
 	_style_btn(exp_btn, Color(0.16, 0.62, 0.36) if exp_share_on else Color(0.36, 0.40, 0.48), Color(1, 1, 1), Color(1, 1, 1), 10, 2, 12, 6)
 	exp_btn.pressed.connect(func():
 		exp_share_on = not exp_share_on
@@ -898,8 +922,8 @@ func _open_options_sub() -> void:
 
 	sub_content.add_child(_lbl(
 		"CONTROLES:\n"
-		+ "- Teclado: WASD / Setas (Mover) | Z / Enter / Espaco (A) | X (Correr/Voltar) | C (Bicicleta) | Esc / M (Menu)\n"
+		+ "- Teclado: WASD / Setas (Mover) | Z / Enter / Espaco (A / Interagir / HM) | X (Correr/Voltar) | Esc / M (Menu)\n"
 		+ "- Joystick / Gamepad: D-Pad / Analogico (Mover) | A (Confirmar) | B (Correr/Voltar) | Start / Y (Menu)\n"
-		+ "- Android / Touch: D-Pad virtual, botoes A/B e botoes Menu/Bag/Bike no topo.",
-		13, Color(0.14, 0.18, 0.26)
+		+ "- Android / Touch: D-Pad virtual, botoes A/B e botoes Menu/Bag/Som/Batalha no topo.",
+		15, Color(0.14, 0.18, 0.26)
 	))

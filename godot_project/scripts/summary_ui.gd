@@ -7,6 +7,8 @@ var party: Array = []
 var bag_ref: Dictionary = {}
 var selected_idx: int = 0
 var ds_font: Font
+var cry_player: AudioStreamPlayer
+var bob_t: float = 0.0
 
 var list_box: VBoxContainer
 var detail_title: Label
@@ -24,8 +26,19 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	ds_font = load("res://assets/fonts/PokemonDS.ttf")
+	cry_player = AudioStreamPlayer.new()
+	cry_player.volume_db = -4.0
+	add_child(cry_player)
 	_build_layout()
 	visible = false
+
+
+func _process(delta: float) -> void:
+	if not visible or detail_sprite == null:
+		return
+	bob_t += delta * 4.5
+	var s := 1.0 + sin(bob_t) * 0.03
+	detail_sprite.scale = Vector2(2.0 - s, s)
 
 
 func _box(bg: Color, border: Color, rad: int = 6, bw: int = 2) -> StyleBoxFlat:
@@ -132,18 +145,19 @@ func _build_layout() -> void:
 	left_card.add_child(detail_types)
 
 	detail_sprite = TextureRect.new()
-	detail_sprite.custom_minimum_size = Vector2(96, 96)
+	detail_sprite.custom_minimum_size = Vector2(104, 104)
+	detail_sprite.pivot_offset = Vector2(52, 52)
 	detail_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	detail_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	left_card.add_child(detail_sprite)
 
-	detail_nature = _lbl("Nature: Hardy", 13, Color(0.16, 0.24, 0.4))
+	detail_nature = _lbl("Nature: Hardy", 15, Color(0.16, 0.24, 0.4))
 	left_card.add_child(detail_nature)
 
-	detail_ability = _lbl("Habilidade: Overgrow", 13, Color(0.16, 0.36, 0.22))
+	detail_ability = _lbl("Habilidade: Overgrow", 15, Color(0.16, 0.36, 0.22))
 	left_card.add_child(detail_ability)
 
-	detail_item = _lbl("Item: Nenhum", 12, Color(0.54, 0.28, 0.10))
+	detail_item = _lbl("Item: Nenhum", 14, Color(0.54, 0.28, 0.10))
 	left_card.add_child(detail_item)
 
 	# Right half of card: Stats (IV/EV) + EXP + Moves
@@ -152,16 +166,16 @@ func _build_layout() -> void:
 	right_card.size_flags_stretch_ratio = 0.56
 	top_info.add_child(right_card)
 
-	detail_stats = _lbl("", 13, Color(0.12, 0.14, 0.2))
+	detail_stats = _lbl("", 15, Color(0.12, 0.14, 0.2))
 	right_card.add_child(detail_stats)
 
-	detail_exp = _lbl("", 12, Color(0.18, 0.42, 0.68))
+	detail_exp = _lbl("", 14, Color(0.18, 0.42, 0.68))
 	right_card.add_child(detail_exp)
 
 	var sep := HSeparator.new()
 	right_card.add_child(sep)
 
-	detail_moves = _lbl("", 12, Color(0.16, 0.18, 0.24))
+	detail_moves = _lbl("", 14, Color(0.16, 0.18, 0.24))
 	detail_moves.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right_card.add_child(detail_moves)
 
@@ -252,6 +266,14 @@ func _refresh() -> void:
 	var g_txt := (" " + mon.get_gender_symbol()) if mon.get_gender_symbol() != "" else ""
 	detail_title.text = "#%03d %s%s%s  Nv.%d" % [mon.dex_id, mon.nickname, g_txt, sh_txt, mon.level]
 	detail_sprite.texture = load(mon.get_sprite_path(false))
+	var hop := create_tween()
+	hop.tween_property(detail_sprite, "scale", Vector2(1.16, 0.86), 0.08)
+	hop.tween_property(detail_sprite, "scale", Vector2(0.90, 1.14), 0.10)
+	hop.tween_property(detail_sprite, "scale", Vector2.ONE, 0.09)
+	var cry := BattleDB.get_cry_stream(mon.dex_id)
+	if cry != null and cry_player != null:
+		cry_player.stream = cry
+		cry_player.play()
 
 	for c in detail_types.get_children():
 		c.queue_free()

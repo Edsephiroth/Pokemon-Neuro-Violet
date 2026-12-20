@@ -10,6 +10,7 @@ var caught_map: Dictionary = {}
 var show_all_national: bool = false
 var current_ids: Array[int] = []
 var selected_idx: int = 0
+var bob_t: float = 0.0
 
 var stats_lbl: Label
 var filter_btn: Button
@@ -173,7 +174,8 @@ func _build_layout() -> void:
 	top_row.add_child(spr_box)
 
 	detail_sprite = TextureRect.new()
-	detail_sprite.custom_minimum_size = Vector2(96, 96)
+	detail_sprite.custom_minimum_size = Vector2(104, 104)
+	detail_sprite.pivot_offset = Vector2(52, 52)
 	detail_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	detail_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	spr_box.add_child(detail_sprite)
@@ -183,10 +185,10 @@ func _build_layout() -> void:
 	info_col.add_theme_constant_override("separation", 4)
 	top_row.add_child(info_col)
 
-	detail_title = _lbl("#001 ???", 18, Color(0.10, 0.14, 0.22))
+	detail_title = _lbl("#001 ???", 20, Color(0.10, 0.14, 0.22))
 	info_col.add_child(detail_title)
 
-	detail_cat = _lbl("???", 13, Color(0.32, 0.36, 0.44))
+	detail_cat = _lbl("???", 15, Color(0.32, 0.36, 0.44))
 	info_col.add_child(detail_cat)
 
 	detail_types = HBoxContainer.new()
@@ -202,7 +204,7 @@ func _build_layout() -> void:
 	fp_cry_row.add_child(fp_frame)
 
 	detail_footprint = TextureRect.new()
-	detail_footprint.custom_minimum_size = Vector2(28, 28)
+	detail_footprint.custom_minimum_size = Vector2(30, 30)
 	detail_footprint.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	detail_footprint.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	fp_frame.add_child(detail_footprint)
@@ -212,7 +214,7 @@ func _build_layout() -> void:
 	cry_btn.focus_mode = Control.FOCUS_NONE
 	if ds_font:
 		cry_btn.add_theme_font_override("font", ds_font)
-	cry_btn.add_theme_font_size_override("font_size", 13)
+	cry_btn.add_theme_font_size_override("font_size", 15)
 	_style_btn(cry_btn, Color(0.84, 0.22, 0.28), Color(1, 1, 1), 10, 1)
 	cry_btn.pressed.connect(_play_selected_cry)
 	fp_cry_row.add_child(cry_btn)
@@ -220,7 +222,7 @@ func _build_layout() -> void:
 	rv.add_child(HSeparator.new())
 
 	# Official Measurements: Height, Weight, Color
-	detail_meta = _lbl("Altura: -- m   |   Peso: -- kg   |   Cor: --", 14, Color(0.14, 0.22, 0.36))
+	detail_meta = _lbl("Altura: -- m   |   Peso: -- kg   |   Cor: --", 16, Color(0.14, 0.22, 0.36))
 	rv.add_child(detail_meta)
 
 	rv.add_child(HSeparator.new())
@@ -228,12 +230,20 @@ func _build_layout() -> void:
 	# Official Description Box
 	var desc_panel := PanelContainer.new()
 	desc_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_panel.add_theme_stylebox_override("panel", _box(Color(0.94, 0.96, 0.99), Color(0.76, 0.82, 0.90), 8, 1, 10, 8))
+	desc_panel.add_theme_stylebox_override("panel", _box(Color(0.94, 0.96, 0.99), Color(0.76, 0.82, 0.90), 8, 1, 12, 10))
 	rv.add_child(desc_panel)
 
-	detail_desc = _lbl("", 14, Color(0.12, 0.14, 0.20))
+	detail_desc = _lbl("", 17, Color(0.12, 0.14, 0.20))
 	detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_panel.add_child(detail_desc)
+
+
+func _process(delta: float) -> void:
+	if not visible or detail_sprite == null or detail_sprite.texture == null:
+		return
+	bob_t += delta * 4.5
+	var s := 1.0 + sin(bob_t) * 0.03
+	detail_sprite.scale = Vector2(2.0 - s, s)
 
 
 func open(p_seen: Dictionary, p_caught: Dictionary) -> void:
@@ -340,6 +350,11 @@ func _refresh_detail() -> void:
 	var p_front := "res://assets/battle/front/%04d.png" % pid
 	detail_sprite.texture = load(p_front) if ResourceLoader.exists(p_front) else null
 	detail_sprite.modulate = Color(1, 1, 1, 1) if is_caught else Color(0.25, 0.25, 0.30, 0.85)
+	var hop := create_tween()
+	hop.tween_property(detail_sprite, "scale", Vector2(1.16, 0.86), 0.08)
+	hop.tween_property(detail_sprite, "scale", Vector2(0.90, 1.14), 0.10)
+	hop.tween_property(detail_sprite, "scale", Vector2.ONE, 0.09)
+	_play_selected_cry()
 	detail_title.text = "#%03d  %s%s" % [pid, str(sp.get("name", "???")), ("  [CAPTURADO]" if is_caught else "  [VISTO]")]
 	detail_cat.text = str(sp.get("category", "Pokemon")) if is_caught else "Capture para liberar dados completos"
 

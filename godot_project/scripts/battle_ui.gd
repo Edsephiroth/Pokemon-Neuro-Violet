@@ -4,12 +4,15 @@ extends Control
 signal battle_finished(result: String)
 signal open_summary_requested(party_idx: int)
 signal pokedex_updated(dex_id: int, is_caught: bool)
+signal evolution_requested(old_dex_id: int, old_name: String, new_dex_id: int, new_name: String, is_shiny: bool)
 
 var engine: BattleEngine
 var ds_font: Font
 var cry_player: AudioStreamPlayer
 var anim_manifest: Dictionary = {}
 var anim_tex_cache: Dictionary = {}
+var idle_bob_t: float = 0.0
+var pending_evos: Array = []
 
 var party: Array = []
 var bag: Dictionary = {}
@@ -33,6 +36,7 @@ var bg_rect: TextureRect
 var fx_layer: Control
 var enemy_sprite: TextureRect
 var player_sprite: TextureRect
+var red_back_sprite: TextureRect
 var ball_sprite: TextureRect
 var anim_fx_sprite: TextureRect
 
@@ -143,6 +147,17 @@ func _build_layout() -> void:
 	player_sprite.pivot_offset = Vector2(108, 92)
 	arena.add_child(player_sprite)
 
+	# Red Back Trainer Sprite (throws Poké Ball at battle start!)
+	red_back_sprite = TextureRect.new()
+	red_back_sprite.anchor_left = 0.04
+	red_back_sprite.anchor_top = 0.28
+	red_back_sprite.anchor_right = 0.40
+	red_back_sprite.anchor_bottom = 0.80
+	red_back_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	red_back_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	red_back_sprite.visible = false
+	arena.add_child(red_back_sprite)
+
 	# FX Layer (real spritesheet attack animations, pokeballs, particles)
 	fx_layer = Control.new()
 	fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -150,15 +165,15 @@ func _build_layout() -> void:
 	arena.add_child(fx_layer)
 
 	anim_fx_sprite = TextureRect.new()
-	anim_fx_sprite.size = Vector2(136, 136)
+	anim_fx_sprite.size = Vector2(148, 148)
 	anim_fx_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	anim_fx_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	anim_fx_sprite.visible = false
 	fx_layer.add_child(anim_fx_sprite)
 
 	ball_sprite = TextureRect.new()
-	ball_sprite.size = Vector2(38, 38)
-	ball_sprite.pivot_offset = Vector2(19, 19)
+	ball_sprite.size = Vector2(68, 68)
+	ball_sprite.pivot_offset = Vector2(34, 34)
 	ball_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ball_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ball_sprite.visible = false
@@ -170,8 +185,8 @@ func _build_layout() -> void:
 	enemy_card = PanelContainer.new()
 	enemy_card.anchor_left = 0.02
 	enemy_card.anchor_top = 0.04
-	enemy_card.anchor_right = 0.42
-	enemy_card.anchor_bottom = 0.19
+	enemy_card.anchor_right = 0.44
+	enemy_card.anchor_bottom = 0.20
 	var e_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
 	e_sb.skew = Vector2(-0.16, 0.0)
 	enemy_card.add_theme_stylebox_override("panel", e_sb)
@@ -184,21 +199,21 @@ func _build_layout() -> void:
 	var e_top := HBoxContainer.new()
 	e_top.add_theme_constant_override("separation", 4)
 	ev.add_child(e_top)
-	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 15, Color(0.10, 0.12, 0.16))
+	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 18, Color(0.10, 0.12, 0.16))
 	enemy_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e_top.add_child(enemy_name_lbl)
 
-	enemy_gender_lbl = _ds_label("", 15, Color(0.22, 0.56, 0.96))
+	enemy_gender_lbl = _ds_label("", 18, Color(0.22, 0.56, 0.96))
 	e_top.add_child(enemy_gender_lbl)
 
 	enemy_status_pill = PanelContainer.new()
 	enemy_status_pill.visible = false
-	enemy_status_lbl = _ds_label("", 11, Color(1, 1, 1))
+	enemy_status_lbl = _ds_label("", 12, Color(1, 1, 1))
 	enemy_status_pill.add_child(enemy_status_lbl)
 	e_top.add_child(enemy_status_pill)
 
 	enemy_hp_bar = ProgressBar.new()
-	enemy_hp_bar.custom_minimum_size = Vector2(0, 8)
+	enemy_hp_bar.custom_minimum_size = Vector2(0, 9)
 	enemy_hp_bar.show_percentage = false
 	enemy_hp_bar.add_theme_stylebox_override("background", _make_pill(Color(0.24, 0.26, 0.30), Color(0.24, 0.26, 0.30), 2, 0, 0, 0))
 	ev.add_child(enemy_hp_bar)
@@ -207,8 +222,8 @@ func _build_layout() -> void:
 	# Inverted SwSh Player HUD Plate (MID-RIGHT, cleanly above bottom bar)
 	# --------------------------------------------------------------
 	player_card = PanelContainer.new()
-	player_card.anchor_left = 0.56
-	player_card.anchor_top = 0.53
+	player_card.anchor_left = 0.54
+	player_card.anchor_top = 0.52
 	player_card.anchor_right = 0.98
 	player_card.anchor_bottom = 0.72
 	var p_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
@@ -223,11 +238,11 @@ func _build_layout() -> void:
 	var p_top := HBoxContainer.new()
 	p_top.add_theme_constant_override("separation", 4)
 	pv.add_child(p_top)
-	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 15, Color(0.10, 0.12, 0.16))
+	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 18, Color(0.10, 0.12, 0.16))
 	player_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_top.add_child(player_name_lbl)
 
-	player_gender_lbl = _ds_label("", 15, Color(0.22, 0.56, 0.96))
+	player_gender_lbl = _ds_label("", 18, Color(0.22, 0.56, 0.96))
 	p_top.add_child(player_gender_lbl)
 
 	cry_player = AudioStreamPlayer.new()
@@ -236,12 +251,12 @@ func _build_layout() -> void:
 
 	player_status_pill = PanelContainer.new()
 	player_status_pill.visible = false
-	player_status_lbl = _ds_label("", 11, Color(1, 1, 1))
+	player_status_lbl = _ds_label("", 12, Color(1, 1, 1))
 	player_status_pill.add_child(player_status_lbl)
 	p_top.add_child(player_status_pill)
 
 	player_hp_bar = ProgressBar.new()
-	player_hp_bar.custom_minimum_size = Vector2(0, 8)
+	player_hp_bar.custom_minimum_size = Vector2(0, 9)
 	player_hp_bar.show_percentage = false
 	player_hp_bar.add_theme_stylebox_override("background", _make_pill(Color(0.24, 0.26, 0.30), Color(0.24, 0.26, 0.30), 2, 0, 0, 0))
 	pv.add_child(player_hp_bar)
@@ -250,7 +265,7 @@ func _build_layout() -> void:
 	p_bot.add_theme_constant_override("separation", 8)
 	pv.add_child(p_bot)
 
-	player_hp_lbl = _ds_label("20/20", 14, Color(0.12, 0.14, 0.18))
+	player_hp_lbl = _ds_label("20/20", 16, Color(0.12, 0.14, 0.18))
 	p_bot.add_child(player_hp_lbl)
 
 	player_exp_bar = ProgressBar.new()
@@ -283,12 +298,12 @@ func _build_layout() -> void:
 	# --------------------------------------------------------------
 	msg_panel = PanelContainer.new()
 	msg_panel.anchor_left = 0.02
-	msg_panel.anchor_top = 0.76
+	msg_panel.anchor_top = 0.75
 	msg_panel.anchor_right = 0.98
 	msg_panel.anchor_bottom = 0.98
 	msg_panel.visible = false
 	msg_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	msg_panel.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.10, 0.15, 0.92), Color(0.92, 0.94, 0.98, 0.9), 8, 2, 14, 8))
+	msg_panel.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.10, 0.15, 0.92), Color(0.92, 0.94, 0.98, 0.9), 8, 2, 16, 8))
 	msg_panel.gui_input.connect(func(ev_in: InputEvent):
 		if (ev_in is InputEventMouseButton and ev_in.pressed) or (ev_in is InputEventScreenTouch and ev_in.pressed):
 			_advance_message()
@@ -297,12 +312,12 @@ func _build_layout() -> void:
 
 	var mv := VBoxContainer.new()
 	msg_panel.add_child(mv)
-	msg_label = _ds_label("", 16, Color(0.98, 0.99, 1.0), true)
+	msg_label = _ds_label("", 20, Color(0.98, 0.99, 1.0), true)
 	msg_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mv.add_child(msg_label)
 
-	msg_hint = _ds_label(">> A / Z / Espaco / Toque", 11, Color(0.45, 0.85, 1.0))
+	msg_hint = _ds_label(">> A / Z / Espaco / Toque", 13, Color(0.45, 0.85, 1.0))
 	msg_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mv.add_child(msg_hint)
 
@@ -382,10 +397,99 @@ func _apply_cursor_styles() -> void:
 		fn.call(i == cursor_idx)
 
 
+func _process(delta: float) -> void:
+	if not visible or animating:
+		return
+	idle_bob_t += delta * 4.2
+	if enemy_sprite.visible and enemy_mon != null and not enemy_mon.is_fainted():
+		var es := 1.0 + sin(idle_bob_t) * 0.025
+		enemy_sprite.scale = Vector2(2.0 - es, es)
+	if player_sprite.visible and player_mon != null and not player_mon.is_fainted():
+		var ps := 1.0 + sin(idle_bob_t + 1.4) * 0.025
+		player_sprite.scale = Vector2(2.0 - ps, ps)
+
+
+func _set_red_frame(frame_idx: int) -> void:
+	var sheet: Texture2D = load("res://assets/battle/hero_01_red.png")
+	if sheet == null:
+		return
+	var at := AtlasTexture.new()
+	at.atlas = sheet
+	at.region = Rect2(0, frame_idx * 80, 80, 80)
+	red_back_sprite.texture = at
+
+
+func _play_entrance_hop(rect: TextureRect) -> void:
+	var tw := create_tween()
+	tw.tween_property(rect, "scale", Vector2(1.12, 0.88), 0.09)
+	tw.tween_property(rect, "scale", Vector2(0.92, 1.12), 0.11)
+	tw.tween_property(rect, "scale", Vector2.ONE, 0.10)
+
+
+func _play_red_send_out() -> void:
+	animating = true
+	msg_panel.visible = true
+	msg_label.text = "Vai, %s!" % player_mon.nickname
+
+	# Switch Red to throwing arm frame (Frame 1) and slide him off-screen left
+	_set_red_frame(1)
+	var red_orig_l := red_back_sprite.anchor_left
+	var red_orig_r := red_back_sprite.anchor_right
+	var rtw := create_tween().set_parallel(true)
+	rtw.tween_property(red_back_sprite, "anchor_left", -0.35, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	rtw.tween_property(red_back_sprite, "anchor_right", 0.01, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+	# Throw closed Poké Ball in an arc from Red's hand to player Pokémon spot!
+	ball_sprite.texture = _get_ball_texture("poke_ball", 3)
+	ball_sprite.visible = true
+	ball_sprite.modulate = Color(1, 1, 1, 1)
+	ball_sprite.rotation = 0.0
+	var start_p := _sprite_center(red_back_sprite) - Vector2(10, 36)
+	var land_p := _sprite_center(player_sprite) - Vector2(34, 18)
+	var arc_mid := (start_p + land_p) * 0.5 + Vector2(0, -68)
+	ball_sprite.position = start_p
+
+	var btw := create_tween()
+	btw.tween_property(ball_sprite, "position", arc_mid, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	btw.parallel().tween_property(ball_sprite, "rotation", PI, 0.18)
+	btw.tween_property(ball_sprite, "position", land_p, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	btw.parallel().tween_property(ball_sprite, "rotation", TAU, 0.18)
+	await btw.finished
+
+	# Open Poké Ball flash frames (4 -> 5 -> 6 -> 7 -> 8)
+	for f_idx in [4, 5, 6, 7, 8]:
+		ball_sprite.texture = _get_ball_texture("poke_ball", f_idx)
+		await get_tree().create_timer(0.05).timeout
+	ball_sprite.visible = false
+	red_back_sprite.visible = false
+	red_back_sprite.anchor_left = red_orig_l
+	red_back_sprite.anchor_right = red_orig_r
+
+	# Reveal player Pokémon emerging from bright flash + cry + hop!
+	_spawn_burst_particles(_sprite_center(player_sprite), Color(1.0, 0.96, 0.78), 12, 52.0)
+	player_sprite.visible = true
+	player_card.visible = true
+	player_sprite.scale = Vector2(0.15, 0.15)
+	player_sprite.modulate = Color(2.5, 2.5, 2.5, 1.0)
+	var pop := create_tween().set_parallel(true)
+	pop.tween_property(player_sprite, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	pop.tween_property(player_sprite, "modulate", Color(1, 1, 1, 1), 0.24)
+	await pop.finished
+
+	var p_cry := BattleDB.get_cry_stream(player_mon.dex_id)
+	if p_cry != null and cry_player != null:
+		cry_player.stream = p_cry
+		cry_player.play()
+	_play_entrance_hop(player_sprite)
+	await get_tree().create_timer(0.28).timeout
+	animating = false
+
+
 func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInstance, p_exp_share: bool = false) -> void:
 	party = p_party
 	bag = p_bag
 	exp_share_on = p_exp_share
+	pending_evos.clear()
 	enemy_mon = wild_mon
 	is_wild = true
 	enemy_mon.reset_battle_state()
@@ -399,10 +503,15 @@ func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInsta
 
 	visible = true
 	party_overlay.visible = false
+	enemy_sprite.visible = true
 	enemy_sprite.scale = Vector2.ONE
 	enemy_sprite.modulate = Color(1, 1, 1, 1)
-	player_sprite.scale = Vector2.ONE
-	player_sprite.modulate = Color(1, 1, 1, 1)
+	player_sprite.visible = false
+	player_card.visible = false
+	red_back_sprite.visible = true
+	red_back_sprite.anchor_left = 0.04
+	red_back_sprite.anchor_right = 0.40
+	_set_red_frame(0)
 	ball_sprite.visible = false
 	anim_fx_sprite.visible = false
 	_refresh_hud(false)
@@ -411,20 +520,22 @@ func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInsta
 	if cry != null and cry_player != null:
 		cry_player.stream = cry
 		cry_player.play()
+	_play_entrance_hop(enemy_sprite)
 
 	if enemy_mon.shiny:
 		_play_shiny_sparkles(enemy_sprite)
 
-	var intro: Array[String] = []
-	if enemy_mon.shiny:
-		intro.append("Uau! Um %s SHINY (Nv.%d) selvagem apareceu!" % [enemy_mon.nickname, enemy_mon.level])
-	else:
-		intro.append("Um %s selvagem (Nv.%d) apareceu!" % [enemy_mon.nickname, enemy_mon.level])
-	intro.append("Vai, %s!" % player_mon.nickname)
-	intro.append_array(engine.on_enter_battle(player_mon, enemy_mon))
-	intro.append_array(engine.on_enter_battle(enemy_mon, player_mon))
-
-	_queue_messages(intro, func(): _show_menu("main"))
+	var intro_msg := ("Uau! Um %s SHINY (Nv.%d) selvagem apareceu!" if enemy_mon.shiny else "Um %s selvagem (Nv.%d) apareceu!") % [enemy_mon.nickname, enemy_mon.level]
+	_queue_messages([intro_msg], func():
+		await _play_red_send_out()
+		var enter_logs: Array[String] = []
+		enter_logs.append_array(engine.on_enter_battle(player_mon, enemy_mon))
+		enter_logs.append_array(engine.on_enter_battle(enemy_mon, player_mon))
+		if enter_logs.is_empty():
+			_show_menu("main")
+		else:
+			_queue_messages(enter_logs, func(): _show_menu("main"))
+	)
 
 
 func _first_healthy_party_mon() -> PokemonInstance:
@@ -503,28 +614,57 @@ func _sprite_center(rect: TextureRect) -> Vector2:
 
 
 func _resolve_move_anim(m_sym: String, m_type: String, m_cat: String, m_method: String, m_target: String) -> Dictionary:
-	var key := "impact"
+	var key := "tackle"
 	var tint := Color(1, 1, 1, 1)
 	var on_user := (m_target == "user" or m_target == "user_or_adjacent_ally")
 
 	if m_cat == "status":
+		if m_sym == "thunder_wave" or m_sym == "stun_spore" or m_sym == "glare":
+			return {"key": "paralysis", "tint": Color(1, 1, 1), "on_user": false}
+		if m_sym == "aqua_ring":
+			return {"key": "aqua_ring", "tint": Color(1, 1, 1), "on_user": true}
+		if m_sym == "acid_armor":
+			return {"key": "acid_armor", "tint": Color(1, 1, 1), "on_user": true}
 		if on_user:
-			key = "stat_up"
-			tint = Color(0.55, 0.95, 1.0)
+			return {"key": "stat_up", "tint": Color(1, 1, 1), "on_user": true}
 		elif m_method == "s_stat":
-			key = "stat_down"
-			tint = Color(1.0, 0.55, 0.45)
+			return {"key": "stat_down", "tint": Color(1, 1, 1), "on_user": false}
 		else:
-			key = "status"
-			tint = BattleDB.get_type_color(m_type).lightened(0.2)
-		return {"key": key, "tint": tint, "on_user": on_user}
+			return {"key": "status", "tint": BattleDB.get_type_color(m_type).lightened(0.2), "on_user": false}
 
-	if "slash" in m_sym or "claw" in m_sym or "cut" in m_sym or "scratch" in m_sym or "fury" in m_sym:
+	# Specific iconic Pokémon move animations from graphics/animations/!
+	if "vine" in m_sym or "whip" in m_sym or "leech" in m_sym:
+		key = "vine_whip"
+	elif "bite" in m_sym or "crunch" in m_sym or "fang" in m_sym:
+		key = "bite"
+	elif "aqua_tail" in m_sym or "waterfall" in m_sym or "surf" in m_sym:
+		key = "aqua_tail"
+	elif "aerial_ace" in m_sym or "quick_attack" in m_sym or "extreme_speed" in m_sym:
+		key = "aerial_ace"
+	elif "air_slash" in m_sym or "gust" in m_sym or "wing" in m_sym:
+		key = "air_slash"
+	elif "acrobatics" in m_sym or "peck" in m_sym:
+		key = "acrobatics"
+	elif "avalanche" in m_sym or "blizzard" in m_sym:
+		key = "avalanche"
+	elif "astonish" in m_sym or "lick" in m_sym:
+		key = "astonish"
+	elif "assurance" in m_sym or "pursuit" in m_sym:
+		key = "assurance"
+	elif "explosion" in m_sym or "self_destruct" in m_sym:
+		key = "explosion"
+	elif "tackle" in m_sym or "pound" in m_sym or "headbutt" in m_sym or "take_down" in m_sym:
+		key = "tackle"
+	elif "slash" in m_sym or "claw" in m_sym or "cut" in m_sym or "scratch" in m_sym or "fury" in m_sym:
 		key = "slash"
-		tint = BattleDB.get_type_color(m_type).lightened(0.3)
+		tint = BattleDB.get_type_color(m_type).lightened(0.25)
 	elif "beam" in m_sym or "ray" in m_sym or "pulse" in m_sym or "cannon" in m_sym:
 		key = "beam"
 		tint = BattleDB.get_type_color(m_type).lightened(0.2)
+	elif "thunder" in m_sym and m_sym != "thunder_shock":
+		key = "thunder"
+	elif "ember" in m_sym or "flame" in m_sym or "fire" in m_sym:
+		key = "flame" if "thrower" in m_sym or "blast" in m_sym else "fire"
 	else:
 		match m_type:
 			"fire": key = "fire"
@@ -541,22 +681,22 @@ func _resolve_move_anim(m_sym: String, m_type: String, m_cat: String, m_method: 
 				key = "dark"
 				tint = Color(0.85, 0.72, 1.0) if m_type == "ghost" else Color(1, 1, 1)
 			"poison":
-				key = "status"
-				tint = Color(0.78, 0.35, 0.95)
+				key = "acid_armor"
+				tint = Color(0.85, 0.40, 1.0)
 			"bug":
-				key = "strike"
+				key = "impact"
 				tint = Color(0.68, 0.95, 0.35)
 			"fighting":
-				key = "strike"
+				key = "impact"
 				tint = Color(1.0, 0.65, 0.45)
 			"steel":
 				key = "slash"
 				tint = Color(0.82, 0.88, 0.96)
 			"dragon":
-				key = "fire"
+				key = "flame"
 				tint = Color(0.58, 0.48, 1.0)
 			_:
-				key = "impact"
+				key = "tackle"
 	return {"key": key, "tint": tint, "on_user": false}
 
 
@@ -643,51 +783,58 @@ func _play_heal_anim() -> void:
 	animating = false
 
 
-func _get_ball_texture(ball_sym: String) -> Texture2D:
-	var fname := "ball_1.png"
-	if ball_sym == "great_ball":
-		fname = "ball_2.png"
-	elif ball_sym == "ultra_ball":
-		fname = "ball_3.png"
-	elif ball_sym == "master_ball":
-		fname = "ball_4.png"
-	var sheet: Texture2D = load("res://assets/battle/balls/" + fname)
+func _get_ball_texture(ball_sym: String, frame_idx: int = 3) -> Texture2D:
+	# Frame 3 = closed front-facing Poké Ball; Frame 4 = half-open; Frame 5 = open; Frames 6..9 = open flash!
+	var it: Dictionary = BattleDB.items.get(ball_sym, {})
+	var spr := str(it.get("sprite", ""))
+	var fname := (spr if spr.ends_with(".png") else spr + ".png") if spr != "" else "ball_1.png"
+	var path := "res://assets/battle/balls/" + fname
+	if not ResourceLoader.exists(path):
+		path = "res://assets/battle/balls/ball_1.png"
+	var sheet: Texture2D = load(path)
 	if sheet == null:
 		return null
 	var atlas := AtlasTexture.new()
 	atlas.atlas = sheet
-	atlas.region = Rect2(0, 0, 64, 64)
+	atlas.region = Rect2(0, frame_idx * 64, 64, 64)
 	return atlas
 
 
 func _play_pokeball_anim(ball_sym: String, shakes: int, caught: bool) -> void:
 	animating = true
-	ball_sprite.texture = _get_ball_texture(ball_sym)
+	ball_sprite.texture = _get_ball_texture(ball_sym, 3)
 	ball_sprite.visible = true
 	ball_sprite.modulate = Color(1, 1, 1, 1)
 	ball_sprite.rotation = 0.0
 
-	var start_pos := _sprite_center(player_sprite) - Vector2(19, 19)
-	var target_pos := _sprite_center(enemy_sprite) - Vector2(19, 19)
-	var mid_pos := (start_pos + target_pos) * 0.5 + Vector2(0, -68)
+	var start_pos := _sprite_center(player_sprite) - Vector2(34, 34)
+	var target_pos := _sprite_center(enemy_sprite) - Vector2(34, 34)
+	var mid_pos := (start_pos + target_pos) * 0.5 + Vector2(0, -74)
 	ball_sprite.position = start_pos
 
+	# Throw arc with spinning closed Poké Ball
 	var tw := create_tween()
 	tw.tween_property(ball_sprite, "position", mid_pos, 0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(ball_sprite, "rotation", PI, 0.20)
 	tw.tween_property(ball_sprite, "position", target_pos, 0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(ball_sprite, "rotation", TAU, 0.20)
 	await tw.finished
+	ball_sprite.rotation = 0.0
 
-	_spawn_burst_particles(_sprite_center(enemy_sprite), Color(1, 0.95, 0.85), 10, 42.0)
+	# OPEN Poké Ball animation (frames 4 -> 5 -> 6 -> 7 -> 8) sucking in the Pokémon!
+	_spawn_burst_particles(_sprite_center(enemy_sprite), Color(1, 0.95, 0.85), 10, 46.0)
 	var shrink := create_tween().set_parallel(true)
-	shrink.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.20)
-	shrink.tween_property(enemy_sprite, "modulate", Color(1, 1, 1, 0), 0.20)
-	await shrink.finished
+	shrink.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.25)
+	shrink.tween_property(enemy_sprite, "modulate", Color(2.5, 1.2, 1.2, 0), 0.25)
+	for f_idx in [4, 5, 6, 7, 8, 5, 4]:
+		ball_sprite.texture = _get_ball_texture(ball_sym, f_idx)
+		await get_tree().create_timer(0.045).timeout
 
-	var rest_pos := target_pos + Vector2(0, 26)
+	# CLOSE Poké Ball (Frame 3) and drop to ground
+	ball_sprite.texture = _get_ball_texture(ball_sym, 3)
+	var rest_pos := target_pos + Vector2(0, 28)
 	var drop := create_tween()
-	drop.tween_property(ball_sprite, "position", rest_pos, 0.16).set_trans(Tween.TRANS_BOUNCE)
+	drop.tween_property(ball_sprite, "position", rest_pos, 0.18).set_trans(Tween.TRANS_BOUNCE)
 	await drop.finished
 
 	for _i in range(maxi(1, shakes)):
@@ -696,15 +843,19 @@ func _play_pokeball_anim(ball_sym: String, shakes: int, caught: bool) -> void:
 		sh.tween_property(ball_sprite, "rotation", 0.38, 0.15)
 		sh.tween_property(ball_sprite, "rotation", 0.0, 0.10)
 		await sh.finished
-		await get_tree().create_timer(0.16).timeout
+		await get_tree().create_timer(0.18).timeout
 
 	if caught:
-		_spawn_burst_particles(rest_pos + Vector2(19, 19), Color(1.0, 0.88, 0.22), 14, 52.0)
+		_spawn_burst_particles(rest_pos + Vector2(34, 34), Color(1.0, 0.88, 0.22), 16, 56.0)
 		ball_sprite.modulate = Color(0.75, 0.78, 0.85, 1.0)
-		await get_tree().create_timer(0.32).timeout
+		await get_tree().create_timer(0.34).timeout
 	else:
+		# Open Poké Ball flash on escape!
+		for f_idx in [4, 5, 6, 7]:
+			ball_sprite.texture = _get_ball_texture(ball_sym, f_idx)
+			await get_tree().create_timer(0.04).timeout
 		ball_sprite.visible = false
-		_spawn_burst_particles(_sprite_center(enemy_sprite), Color(1, 0.5, 0.4), 10, 40.0)
+		_spawn_burst_particles(_sprite_center(enemy_sprite), Color(1, 0.5, 0.4), 10, 44.0)
 		var pop := create_tween().set_parallel(true)
 		pop.tween_property(enemy_sprite, "scale", Vector2.ONE, 0.20)
 		pop.tween_property(enemy_sprite, "modulate", Color(1, 1, 1, 1), 0.20)
@@ -1113,10 +1264,12 @@ func _check_post_turn() -> void:
 		var exp_gain := engine.calc_exp_reward(enemy_mon, not is_wild)
 		if not player_mon.is_fainted():
 			var prev_id := player_mon.dex_id
+			var prev_nm := player_mon.nickname
 			player_mon.add_evs(sp.get("evs", {}))
 			logs.append_array(player_mon.gain_exp(exp_gain))
 			if player_mon.dex_id != prev_id:
 				pokedex_updated.emit(player_mon.dex_id, true)
+				pending_evos.append({"old_id": prev_id, "old_name": prev_nm, "new_id": player_mon.dex_id, "new_name": player_mon.nickname, "shiny": player_mon.shiny})
 		if exp_share_on:
 			var share_exp := maxi(1, int(floor(float(exp_gain) * 0.5)))
 			var shared_any := false
@@ -1127,10 +1280,12 @@ func _check_post_turn() -> void:
 					logs.append("Exp. Share distribuiu EXP para o resto do time!")
 					shared_any = true
 				var p_id: int = m.dex_id
+				var p_nm: String = m.nickname
 				m.add_evs(sp.get("evs", {}))
 				logs.append_array(m.gain_exp(share_exp))
 				if m.dex_id != p_id:
 					pokedex_updated.emit(m.dex_id, true)
+					pending_evos.append({"old_id": p_id, "old_name": p_nm, "new_id": m.dex_id, "new_name": m.nickname, "shiny": m.shiny})
 		_queue_messages(logs, func(): _end_battle("win"))
 		return
 
@@ -1154,7 +1309,12 @@ func _check_post_turn() -> void:
 func _end_battle(result: String) -> void:
 	visible = false
 	ball_sprite.visible = false
+	red_back_sprite.visible = false
 	anim_fx_sprite.visible = false
 	party_overlay.visible = false
 	current_submenu = "none"
 	battle_finished.emit(result)
+	if not pending_evos.is_empty():
+		var ev: Dictionary = pending_evos[0]
+		pending_evos.clear()
+		evolution_requested.emit(int(ev["old_id"]), str(ev["old_name"]), int(ev["new_id"]), str(ev["new_name"]), bool(ev["shiny"]))
