@@ -6,7 +6,7 @@ signal finished
 var ds_font: Font
 var cry_player: AudioStreamPlayer
 var bg_rect: ColorRect
-var aura_rect: ColorRect
+var halo_tex: TextureRect
 var mon_sprite: TextureRect
 var fx_layer: Control
 var flash_rect: ColorRect
@@ -44,35 +44,43 @@ func _box(bg: Color, border: Color, rad: int = 8, bw: int = 3) -> StyleBoxFlat:
 func _build_layout() -> void:
 	bg_rect = ColorRect.new()
 	bg_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg_rect.color = Color(0.05, 0.06, 0.14, 0.98)
+	bg_rect.color = Color(0.04, 0.06, 0.14, 0.99)
 	add_child(bg_rect)
 
-	aura_rect = ColorRect.new()
-	aura_rect.anchor_left = 0.34
-	aura_rect.anchor_top = 0.14
-	aura_rect.anchor_right = 0.66
-	aura_rect.anchor_bottom = 0.64
-	aura_rect.color = Color(0.42, 0.68, 1.0, 0.0)
-	add_child(aura_rect)
+	# Subtle circular radial halo behind the Pokémon (NO ugly square!)
+	halo_tex = TextureRect.new()
+	halo_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	halo_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	halo_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	halo_tex.modulate = Color(0.55, 0.85, 1.0, 0.0)
+	halo_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://assets/ui/battle_halo1.png"):
+		halo_tex.texture = load("res://assets/ui/battle_halo1.png")
+	add_child(halo_tex)
 
 	fx_layer = Control.new()
 	fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fx_layer)
 
+	# Properly framed & dead-centered Pokémon sprite above the dialogue box
 	mon_sprite = TextureRect.new()
-	mon_sprite.anchor_left = 0.34
-	mon_sprite.anchor_top = 0.12
-	mon_sprite.anchor_right = 0.66
-	mon_sprite.anchor_bottom = 0.66
+	mon_sprite.anchor_left = 0.28
+	mon_sprite.anchor_right = 0.72
+	mon_sprite.anchor_top = 0.08
+	mon_sprite.anchor_bottom = 0.68
+	mon_sprite.offset_left = 0
+	mon_sprite.offset_right = 0
+	mon_sprite.offset_top = 0
+	mon_sprite.offset_bottom = 0
 	mon_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mon_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	mon_sprite.pivot_offset = Vector2(100, 100)
+	mon_sprite.resized.connect(func(): mon_sprite.pivot_offset = mon_sprite.size * 0.5)
 	add_child(mon_sprite)
 
 	msg_panel = PanelContainer.new()
 	msg_panel.anchor_left = 0.05
-	msg_panel.anchor_top = 0.72
+	msg_panel.anchor_top = 0.74
 	msg_panel.anchor_right = 0.95
 	msg_panel.anchor_bottom = 0.95
 	msg_panel.add_theme_stylebox_override("panel", _box(Color(0.08, 0.10, 0.16, 0.96), Color(0.88, 0.92, 1.0), 10, 3))
@@ -99,27 +107,28 @@ func _build_layout() -> void:
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mv.add_child(hint_label)
 
+	# Full-screen radiant evolution glow / flash overlay!
 	flash_rect = ColorRect.new()
 	flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	flash_rect.color = Color(1, 1, 1, 0)
+	flash_rect.color = Color(1.0, 1.0, 1.0, 0.0)
 	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(flash_rect)
 
 
-func _spawn_evo_sparkles(count: int = 18) -> void:
-	var center := size * Vector2(0.5, 0.39)
+func _spawn_evo_sparkles(count: int = 20) -> void:
+	var center := size * Vector2(0.5, 0.38)
 	for i in range(count):
 		var p := ColorRect.new()
-		p.size = Vector2(8, 8)
-		p.color = Color(1.0, 0.95, 0.55) if i % 2 == 0 else Color(0.65, 0.90, 1.0)
-		p.position = center - Vector2(4, 4)
+		p.size = Vector2(7, 7)
+		p.color = Color(1.0, 0.98, 0.72) if i % 2 == 0 else Color(0.70, 0.92, 1.0)
+		p.position = center - Vector2(3.5, 3.5)
 		fx_layer.add_child(p)
-		var ang := (TAU / float(count)) * float(i) + randf_range(-0.2, 0.2)
-		var dist := randf_range(70.0, 160.0)
+		var ang := (TAU / float(count)) * float(i) + randf_range(-0.18, 0.18)
+		var dist := randf_range(80.0, 190.0)
 		var dest := center + Vector2(cos(ang), sin(ang)) * dist
 		var tw := create_tween().set_parallel(true)
-		tw.tween_property(p, "position", dest, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(p, "modulate:a", 0.0, 0.55)
+		tw.tween_property(p, "position", dest, 0.58).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(p, "modulate:a", 0.0, 0.58)
 		tw.chain().tween_callback(p.queue_free)
 
 
@@ -133,10 +142,13 @@ func play_evolution(old_dex_id: int, old_name: String, new_dex_id: int, new_name
 	var old_tex: Texture2D = load(old_path) if ResourceLoader.exists(old_path) else load("res://assets/battle/front/%04d.png" % old_dex_id)
 	var new_tex: Texture2D = load(new_path) if ResourceLoader.exists(new_path) else load("res://assets/battle/front/%04d.png" % new_dex_id)
 
+	# Ensure exact center pivot before any scaling!
+	mon_sprite.pivot_offset = mon_sprite.size * 0.5
 	mon_sprite.texture = old_tex
 	mon_sprite.modulate = Color(1, 1, 1, 1)
 	mon_sprite.scale = Vector2.ONE
-	aura_rect.color = Color(0.42, 0.68, 1.0, 0.0)
+	halo_tex.modulate = Color(0.55, 0.85, 1.0, 0.0)
+	flash_rect.color = Color(1.0, 1.0, 1.0, 0.0)
 	msg_label.text = "O que?! %s esta evoluindo!" % old_name
 
 	# Play pre-evolution cry
@@ -146,38 +158,47 @@ func play_evolution(old_dex_id: int, old_name: String, new_dex_id: int, new_name
 		cry_player.play()
 	await get_tree().create_timer(0.85).timeout
 
-	# Glow up into pure bright white silhouette
+	# Glow up into pure bright white silhouette + gentle screen radiance
+	mon_sprite.pivot_offset = mon_sprite.size * 0.5
 	var glow := create_tween().set_parallel(true)
-	glow.tween_property(mon_sprite, "modulate", Color(4.0, 4.0, 4.0, 1.0), 0.45)
-	glow.tween_property(aura_rect, "color:a", 0.35, 0.45)
+	glow.tween_property(mon_sprite, "modulate", Color(4.5, 4.5, 4.5, 1.0), 0.45)
+	glow.tween_property(halo_tex, "modulate:a", 0.32, 0.45)
+	glow.tween_property(flash_rect, "color:a", 0.14, 0.45)
 	await glow.finished
 
-	# Classic accelerating morph pulses alternating old <-> new silhouette
-	var intervals := [0.22, 0.20, 0.16, 0.14, 0.11, 0.09, 0.07, 0.06, 0.05, 0.05]
+	# Classic accelerating morph pulses alternating old <-> new silhouette with rising screen glow
+	var intervals := [0.22, 0.19, 0.16, 0.13, 0.10, 0.08, 0.07, 0.06, 0.05, 0.05]
 	for i in range(intervals.size()):
 		var show_new := (i % 2 == 1)
 		mon_sprite.texture = new_tex if show_new else old_tex
-		var sc := 1.15 if show_new else 0.88
-		var tw := create_tween()
+		mon_sprite.pivot_offset = mon_sprite.size * 0.5
+		var sc := 1.12 if show_new else 0.90
+		var screen_glow := 0.14 + float(i) * 0.045
+		var tw := create_tween().set_parallel(true)
 		tw.tween_property(mon_sprite, "scale", Vector2(sc, sc), intervals[i])
+		tw.tween_property(flash_rect, "color:a", minf(screen_glow, 0.65), intervals[i])
 		if i % 3 == 0:
-			_spawn_evo_sparkles(10)
+			_spawn_evo_sparkles(12)
 		await tw.finished
 
-	# Big white flash + sparkle burst revealing evolved form!
+	# FULL-SCREEN BRIGHT WHITE RADIANT FLASH revealing the evolved Pokémon!
 	var fl_in := create_tween()
-	fl_in.tween_property(flash_rect, "color:a", 1.0, 0.14)
+	fl_in.tween_property(flash_rect, "color", Color(1.0, 1.0, 1.0, 1.0), 0.16)
 	await fl_in.finished
+	await get_tree().create_timer(0.18).timeout
 
 	mon_sprite.texture = new_tex
 	mon_sprite.modulate = Color(1, 1, 1, 1)
-	mon_sprite.scale = Vector2(1.2, 1.2)
-	aura_rect.color = Color(1.0, 0.88, 0.40, 0.25)
-	_spawn_evo_sparkles(24)
+	mon_sprite.pivot_offset = mon_sprite.size * 0.5
+	mon_sprite.scale = Vector2(1.18, 1.18)
+	halo_tex.modulate = Color(1.0, 0.95, 0.65, 0.28)
+	_spawn_evo_sparkles(28)
 
+	# Fade full-screen glow out smoothly + subtle secondary shimmer
 	var fl_out := create_tween().set_parallel(true)
-	fl_out.tween_property(flash_rect, "color:a", 0.0, 0.45)
-	fl_out.tween_property(mon_sprite, "scale", Vector2(1.0, 1.0), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	fl_out.tween_property(flash_rect, "color:a", 0.0, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	fl_out.tween_property(halo_tex, "modulate:a", 0.0, 0.80)
+	fl_out.tween_property(mon_sprite, "scale", Vector2(1.0, 1.0), 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await fl_out.finished
 
 	# Play evolved cry + celebration bounce
@@ -187,8 +208,8 @@ func play_evolution(old_dex_id: int, old_name: String, new_dex_id: int, new_name
 		cry_player.play()
 
 	var hop := create_tween()
-	hop.tween_property(mon_sprite, "scale", Vector2(1.08, 0.92), 0.10)
-	hop.tween_property(mon_sprite, "scale", Vector2(0.95, 1.08), 0.12)
+	hop.tween_property(mon_sprite, "scale", Vector2(1.06, 0.94), 0.10)
+	hop.tween_property(mon_sprite, "scale", Vector2(0.96, 1.06), 0.12)
 	hop.tween_property(mon_sprite, "scale", Vector2.ONE, 0.10)
 
 	msg_label.text = "Parabens! Seu %s evoluiu para %s!" % [old_name, new_name]

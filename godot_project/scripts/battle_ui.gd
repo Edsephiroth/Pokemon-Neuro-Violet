@@ -5,6 +5,7 @@ signal battle_finished(result: String)
 signal open_summary_requested(party_idx: int)
 signal pokedex_updated(dex_id: int, is_caught: bool)
 signal evolution_requested(old_dex_id: int, old_name: String, new_dex_id: int, new_name: String, is_shiny: bool)
+signal sent_to_pc(mon: PokemonInstance)
 
 var engine: BattleEngine
 var ds_font: Font
@@ -1202,7 +1203,8 @@ func _use_item(item_sym: String) -> void:
 			if party.size() < 6:
 				party.append(enemy_mon)
 			else:
-				logs.append("(Time cheio — %s foi enviado ao PC!)" % enemy_mon.nickname)
+				sent_to_pc.emit(enemy_mon)
+				logs.append("(Time cheio — %s foi enviado para a Box do PC!)" % enemy_mon.nickname)
 			_queue_messages(logs, func(): _end_battle("caught"))
 			return
 		else:

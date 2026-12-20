@@ -61,15 +61,19 @@ func _build_layout() -> void:
 	bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
-	bg_tex.modulate = Color(1, 1, 1, 0.75)
+	bg_tex.modulate = Color(1, 1, 1, 0.78)
 	band_root.add_child(bg_tex)
 
-	# Poké Ball emblem behind the Pokémon
+	# Poké Ball emblem dead-center behind the Pokémon
 	ball_emblem = TextureRect.new()
-	ball_emblem.anchor_left = 0.36
-	ball_emblem.anchor_top = 0.10
-	ball_emblem.anchor_right = 0.64
-	ball_emblem.anchor_bottom = 0.90
+	ball_emblem.anchor_left = 0.25
+	ball_emblem.anchor_right = 0.75
+	ball_emblem.anchor_top = 0.08
+	ball_emblem.anchor_bottom = 0.92
+	ball_emblem.offset_left = 0
+	ball_emblem.offset_right = 0
+	ball_emblem.offset_top = 0
+	ball_emblem.offset_bottom = 0
 	ball_emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ball_emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ball_emblem.modulate = Color(1, 1, 1, 0.42)
@@ -80,12 +84,16 @@ func _build_layout() -> void:
 		ball_emblem.texture = at
 	band_root.add_child(ball_emblem)
 
-	# Pokémon sprite sliding across the center
+	# Pokémon sprite dead-centered horizontally and vertically inside the band!
 	mon_sprite = TextureRect.new()
-	mon_sprite.anchor_left = 0.36
-	mon_sprite.anchor_top = 0.08
-	mon_sprite.anchor_right = 0.64
-	mon_sprite.anchor_bottom = 0.92
+	mon_sprite.anchor_left = 0.25
+	mon_sprite.anchor_right = 0.75
+	mon_sprite.anchor_top = 0.04
+	mon_sprite.anchor_bottom = 0.96
+	mon_sprite.offset_left = 0
+	mon_sprite.offset_right = 0
+	mon_sprite.offset_top = 0
+	mon_sprite.offset_bottom = 0
 	mon_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mon_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	band_root.add_child(mon_sprite)
@@ -96,6 +104,7 @@ func _build_layout() -> void:
 	move_lbl.anchor_top = 0.80
 	move_lbl.anchor_bottom = 0.96
 	move_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	move_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if ds_font:
 		move_lbl.add_theme_font_override("font", ds_font)
 	move_lbl.add_theme_font_size_override("font_size", 22)
@@ -108,12 +117,18 @@ func play_hm(mon: PokemonInstance, hm_name: String) -> void:
 	mon_sprite.texture = load(mon.get_sprite_path(false))
 	move_lbl.text = "%s usou %s!" % [mon.nickname, hm_name]
 
+	# Reset offsets strictly to 0 so anchors center perfectly!
+	mon_sprite.offset_left = 0
+	mon_sprite.offset_right = 0
+	mon_sprite.offset_top = 0
+	mon_sprite.offset_bottom = 0
+
 	# Animate black bars closing in
 	top_bar.anchor_bottom = 0.0
 	bot_bar.anchor_top = 1.0
 	band_root.modulate.a = 0.0
-	mon_sprite.anchor_left = 1.05
-	mon_sprite.anchor_right = 1.33
+	mon_sprite.anchor_left = 1.00
+	mon_sprite.anchor_right = 1.50
 
 	var tw_in := create_tween().set_parallel(true)
 	tw_in.tween_property(top_bar, "anchor_bottom", 0.22, 0.16)
@@ -121,15 +136,15 @@ func play_hm(mon: PokemonInstance, hm_name: String) -> void:
 	tw_in.tween_property(band_root, "modulate:a", 1.0, 0.16)
 	await tw_in.finished
 
-	# Slide Pokémon to center + play Cry!
+	# Slide Pokémon dead-center (0.25..0.75) + play Cry!
 	var cry := BattleDB.get_cry_stream(mon.dex_id)
 	if cry != null:
 		cry_player.stream = cry
 		cry_player.play()
 
 	var tw_slide := create_tween().set_parallel(true)
-	tw_slide.tween_property(mon_sprite, "anchor_left", 0.36, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw_slide.tween_property(mon_sprite, "anchor_right", 0.64, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw_slide.tween_property(mon_sprite, "anchor_left", 0.25, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw_slide.tween_property(mon_sprite, "anchor_right", 0.75, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	# Cycle through official PSDK hidden_move_background_01..05 frames!
 	for i in range(1, 6):
@@ -142,8 +157,8 @@ func play_hm(mon: PokemonInstance, hm_name: String) -> void:
 
 	# Slide Pokémon out left + open bars
 	var tw_out := create_tween().set_parallel(true)
-	tw_out.tween_property(mon_sprite, "anchor_left", -0.35, 0.20)
-	tw_out.tween_property(mon_sprite, "anchor_right", -0.07, 0.20)
+	tw_out.tween_property(mon_sprite, "anchor_left", -0.50, 0.20)
+	tw_out.tween_property(mon_sprite, "anchor_right", 0.00, 0.20)
 	tw_out.tween_property(top_bar, "anchor_bottom", 0.0, 0.18)
 	tw_out.tween_property(bot_bar, "anchor_top", 1.0, 0.18)
 	tw_out.tween_property(band_root, "modulate:a", 0.0, 0.18)

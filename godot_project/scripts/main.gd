@@ -45,6 +45,7 @@ const ANIM_FRAME_INTERVAL := 0.20
 
 # Audio / OST state
 var bgm_player: AudioStreamPlayer
+var sfx_player: AudioStreamPlayer
 var current_bgm_id: String = ""
 var bgm_muted: bool = false
 var btn_audio: Button
@@ -61,13 +62,15 @@ var move_t: float = 0.0
 var move_duration: float = WALK_DURATION
 var step_parity: int = 0
 
-# Trainer Card, Party, Bag, Key Items, Pokedex & UI Overlays
+# Trainer Card, Party, Bag, PC Storage, Key Items, Pokedex & UI Overlays
 var trainer_name: String = "Red"
 var trainer_money: int = 3000
 var adventure_start_date: String = ""
 var badges_earned: Array = [false, false, false, false, false, false, false, false]
 var party: Array = []
 var bag: Dictionary = {}
+var pc_boxes: Array = []
+var pc_items: Dictionary = {}
 var exp_share_on: bool = true
 var pokedex_seen: Dictionary = {}
 var pokedex_caught: Dictionary = {}
@@ -79,6 +82,8 @@ var in_evo: bool = false
 var in_town_map: bool = false
 var in_trainer_card: bool = false
 var in_hm_cutin: bool = false
+var in_pc: bool = false
+var is_healing: bool = false
 var battle_ui: BattleUI
 var summary_ui: SummaryUI
 var menu_ui: OverworldMenuUI
@@ -87,6 +92,7 @@ var evolution_ui: EvolutionUI
 var town_map_ui: TownMapUI
 var trainer_card_ui: TrainerCardUI
 var hm_cutin_ui: HMCutInUI
+var pc_ui: PCStorageUI
 var overworld_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # Dialogue state
@@ -159,6 +165,24 @@ func _init_starter_team() -> void:
 		"tm24": 1,
 		"exp_share": 1,
 	}
+	pc_boxes.clear()
+	for b in range(PCStorageUI.NUM_BOXES):
+		var bx: Array = []
+		bx.resize(PCStorageUI.BOX_CAPACITY)
+		pc_boxes.append(bx)
+	pc_items = {
+		"potion": 2,
+		"poke_ball": 5,
+	}
+
+
+func _deposit_mon_to_pc(mon: PokemonInstance) -> bool:
+	for bx in pc_boxes:
+		for s in range(bx.size()):
+			if bx[s] == null:
+				bx[s] = mon
+				return true
+	return false
 
 
 func _register_pokedex(dex_id: int, is_caught: bool) -> void:
@@ -173,6 +197,10 @@ func _build_world_nodes() -> void:
 	bgm_player = AudioStreamPlayer.new()
 	bgm_player.volume_db = -5.0
 	add_child(bgm_player)
+
+	sfx_player = AudioStreamPlayer.new()
+	sfx_player.volume_db = -2.0
+	add_child(sfx_player)
 
 	ground_sprite = Sprite2D.new()
 	ground_sprite.centered = false
@@ -423,6 +451,7 @@ func _build_ui() -> void:
 	battle_ui.open_summary_requested.connect(func(idx: int): _open_summary(idx))
 	battle_ui.pokedex_updated.connect(_register_pokedex)
 	battle_ui.evolution_requested.connect(_play_evolution_anim)
+	battle_ui.sent_to_pc.connect(_deposit_mon_to_pc)
 	root_ui.add_child(battle_ui)
 
 	# SwSh Overworld Menu overlay (Esc / Start)
@@ -477,6 +506,17 @@ func _build_ui() -> void:
 		touch_pad_root.visible = true
 	)
 	root_ui.add_child(trainer_card_ui)
+
+	# PC Storage System UI overlay (Pokémon Boxes + Item Storage)
+	pc_ui = PCStorageUI.new()
+	pc_ui.closed.connect(func():
+		in_pc = false
+		touch_pad_root.visible = true
+	)
+	pc_ui.state_changed.connect(func():
+		status_label.text = "Time: %d | Dex: %d | Esc: Menu" % [party.size(), pokedex_caught.size()]
+	)
+	root_ui.add_child(pc_ui)
 
 	# Summary UI overlay (on top of both Overworld and Battle)
 	summary_ui = SummaryUI.new()
@@ -533,7 +573,7 @@ func _build_ui() -> void:
 
 
 func _is_ui_busy() -> bool:
-	return in_battle or dialogue_active or is_warping or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin
+	return in_battle or dialogue_active or is_warping or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin or in_pc or is_healing
 
 
 func _open_overworld_menu(jump_to_bag: bool = false) -> void:
@@ -566,6 +606,13 @@ func _open_trainer_card() -> void:
 	trainer_card_ui.open(trainer_name, trainer_money, adventure_start_date, pokedex_seen.size(), pokedex_caught.size(), badges_earned)
 
 
+func _open_pc() -> void:
+	in_pc = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_pad_root.visible = false
+	pc_ui.open(party, bag, pc_boxes, pc_items)
+
+
 func _play_evolution_anim(old_id: int, old_name: String, new_id: int, new_name: String, is_shiny: bool) -> void:
 	in_evo = true
 	in_menu = false
@@ -594,6 +641,7 @@ func _save_game() -> void:
 		"start_date": adventure_start_date,
 		"badges": badges_earned,
 		"bag": bag,
+		"pc_items": pc_items,
 		"exp_share_on": exp_share_on,
 		"pokedex_seen": pokedex_seen.keys(),
 		"pokedex_caught": pokedex_caught.keys(),
@@ -616,7 +664,9 @@ func _toggle_audio() -> void:
 
 func play_bgm(track_id: String, force_restart: bool = false) -> void:
 	var resolved := track_id
-	var path := "res://assets/audio/%s.mp3" % resolved
+	var path := "res://assets/audio/%s.ogg" % resolved
+	if not ResourceLoader.exists(path):
+		path = "res://assets/audio/%s.mp3" % resolved
 	if not ResourceLoader.exists(path):
 		resolved = "route_1"
 		path = "res://assets/audio/route_1.mp3"
@@ -626,6 +676,8 @@ func play_bgm(track_id: String, force_restart: bool = false) -> void:
 	current_bgm_id = resolved
 	var stream = load(path)
 	if stream is AudioStreamMP3:
+		stream.loop = true
+	elif stream is AudioStreamOggVorbis:
 		stream.loop = true
 	bgm_player.stream = stream
 	if not bgm_muted:
@@ -714,7 +766,10 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 		warp_map[Vector2i(int(wp["x"]), int(wp["y"]))] = wp
 
 	for inter in map_data.get("interactables", []):
-		interactable_map[Vector2i(int(inter["x"]), int(inter["y"]))] = inter["lines"]
+		interactable_map[Vector2i(int(inter["x"]), int(inter["y"]))] = {
+			"lines": inter.get("lines", []),
+			"action": str(inter.get("action", "")),
+		}
 
 	# Toggle dark forest canopy atmosphere inside Viridian Forest!
 	if forest_dark_rect != null:
@@ -792,6 +847,10 @@ func _set_player_frame(col: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if dialogue_active and event.is_action_pressed("interact"):
+		_handle_interact()
+		get_viewport().set_input_as_handled()
+		return
 	if _is_ui_busy():
 		return
 	if event.is_action_pressed("open_menu") and not dialogue_active and not is_moving:
@@ -832,8 +891,71 @@ func _try_use_hm(hm_move: String) -> void:
 			player_node.position = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
 
 
+func _run_nurse_joy_heal() -> void:
+	is_healing = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_pad_root.visible = false
+
+	# Show greeting box while Nurse Joy heals
+	dialogue_panel.visible = true
+	dialogue_label.text = "Enfermeira Joy: Bem-vindo ao Centro Pokemon! Vou cuidar dos seus Pokemon agora mesmo..."
+	await get_tree().create_timer(0.75).timeout
+
+	# Turn Nurse Joy toward the healing machine
+	var joy_node: Sprite2D = null
+	for entry in npc_nodes.values():
+		if str(entry.get("id", "")) == "nurse_joy_center":
+			joy_node = entry["node"]
+			break
+	if joy_node != null:
+		joy_node.frame = DIR_INFO["up"]["row"] * 4
+
+	# Duck BGM slightly & play official Pokemon Healing Jingle!
+	var prev_vol := bgm_player.volume_db
+	bgm_player.volume_db = -18.0
+	if ResourceLoader.exists("res://assets/audio/pokemon_healed.ogg"):
+		sfx_player.stream = load("res://assets/audio/pokemon_healed.ogg")
+		sfx_player.play()
+
+	# Spawn glowing Poké Ball pulses on the healing machine (x=7..8, y=2..3)
+	var balls: Array = []
+	for i in range(mini(party.size(), 6)):
+		var b := ColorRect.new()
+		b.size = Vector2(7, 7)
+		b.color = Color(1.0, 0.35, 0.35, 1.0)
+		var col_i := i % 2
+		var row_i := int(i / 2)
+		b.position = Vector2(7 * TILE_SIZE + 20 + col_i * 18, 2 * TILE_SIZE + 14 + row_i * 12)
+		world_fx_layer.add_child(b)
+		balls.append(b)
+		await get_tree().create_timer(0.14).timeout
+
+	# Pulse golden healing light 4 times
+	for p in range(4):
+		for b in balls:
+			b.color = Color(1.0, 0.95, 0.45, 1.0) if (p % 2 == 0) else Color(1.0, 0.35, 0.35, 1.0)
+		await get_tree().create_timer(0.24).timeout
+
+	for b in balls:
+		b.queue_free()
+
+	# Restore 100% HP, PP & Status of all Pokémon in party!
+	for m in party:
+		m.heal_full()
+
+	if joy_node != null:
+		joy_node.frame = DIR_INFO["down"]["row"] * 4
+	bgm_player.volume_db = prev_vol
+	is_healing = false
+
+	_start_dialogue([
+		"Enfermeira Joy: Obrigada por esperar! Seus Pokemon estao 100% recuperados!",
+		"Enfermeira Joy: Esperamos ve-lo novamente!",
+	])
+
+
 func _handle_interact() -> void:
-	if in_battle or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin or is_warping:
+	if in_battle or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin or in_pc or is_healing or is_warping:
 		return
 	if dialogue_active:
 		dialogue_index += 1
@@ -860,15 +982,25 @@ func _handle_interact() -> void:
 		var npc_entry: Dictionary = npc_nodes[target]
 		var opp: String = DIR_INFO[player_dir]["opp"]
 		npc_entry["node"].frame = DIR_INFO[opp]["row"] * 4
-		var lines: Array = npc_entry["lines"].duplicate()
 		var nid: String = str(npc_entry.get("id", ""))
+		if nid == "nurse_joy_center":
+			_run_nurse_joy_heal()
+			return
+		var lines: Array = npc_entry["lines"].duplicate()
 		if nid == "prof_oak" or nid == "nurse_joy" or nid == "pewter_nurse":
 			for m in party:
 				m.heal_full()
 			lines.append("Seus Pokemon foram totalmente curados!")
 		_start_dialogue(lines)
 	elif interactable_map.has(target):
-		_start_dialogue(interactable_map[target])
+		var inter_data: Dictionary = interactable_map[target]
+		var act := str(inter_data.get("action", ""))
+		if act == "heal_center":
+			_run_nurse_joy_heal()
+		elif act == "open_pc":
+			_open_pc()
+		else:
+			_start_dialogue(inter_data.get("lines", []))
 
 
 func _start_dialogue(lines: Array) -> void:
@@ -1023,6 +1155,9 @@ func _on_step_finished() -> void:
 func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> void:
 	is_warping = true
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	if (target_map == "viridian_pokecenter" or current_map_id == "viridian_pokecenter") and ResourceLoader.exists("res://assets/audio/door_enter.wav"):
+		sfx_player.stream = load("res://assets/audio/door_enter.wav")
+		sfx_player.play()
 	var tw := create_tween()
 	tw.tween_property(fade_rect, "color:a", 1.0, 0.22)
 	await tw.finished

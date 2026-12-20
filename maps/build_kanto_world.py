@@ -360,6 +360,8 @@ def main() -> None:
         warps=[
             {"x": x, "y": 0, "to_map": "viridian_forest", "to_x": 23, "to_y": 51, "to_dir": "up"}
             for x in range(20, 24)
+        ] + [
+            {"x": 21, "y": VIRIDIAN_Y + 24, "to_map": "viridian_pokecenter", "to_x": 8, "to_y": 11, "to_dir": "up"},
         ],
         interactables=[
             {"x": 18, "y": PALLET_Y + 10,   "lines": ["Casa de Red"]},
@@ -398,11 +400,10 @@ def main() -> None:
                 ],
             },
             {
-                "id": "nurse_joy", "name": "Enfermeira Joy", "sprite": "res://assets/sprites/npc_nurse-01.png",
-                "x": 21, "y": VIRIDIAN_Y + 26, "dir": "down",
+                "id": "viridian_guide", "name": "Treinador", "sprite": "res://assets/sprites/npc_boy.png",
+                "x": 24, "y": VIRIDIAN_Y + 25, "dir": "down",
                 "lines": [
-                    "Enfermeira Joy: Bem-vindo ao Centro Pokemon de Viridian!",
-                    "Vou deixar todo o seu time 100% recuperado!",
+                    "Treinador: Entre pela porta do Centro Pokemon para curar seu time com a Enfermeira Joy e acessar o PC!",
                 ],
             },
             {
@@ -466,8 +467,177 @@ def main() -> None:
             },
         ],
     )
-    print("Exported kanto_west + separate dark Viridian Forest successfully!")
+
+    # 3. Export viridian_pokecenter (17x14 Interior using official pk_center.png tileset!)
+    export_viridian_pokecenter()
+    print("Exported kanto_west + separate dark Viridian Forest + Viridian Pokemon Center successfully!")
+
+
+def export_viridian_pokecenter() -> None:
+    """Builds the interior of the Viridian Pokémon Center using official pk_center.png tileset."""
+    import json
+    from PIL import Image
+
+    ts_path = "/home/antigravity/pokemon-nv/project/Pokemon Neuro Violet/graphics/tilesets/pk_center.png"
+    ts = Image.open(ts_path).convert("RGBA")
+
+    W, H = 17, 14
+    T = 32
+    ground = Image.new("RGBA", (W * T, H * T), (10, 12, 18, 255))
+    overhead = Image.new("RGBA", (W * T, H * T), (0, 0, 0, 0))
+    passages = [[15 for _ in range(W)] for _ in range(H)]
+    systemtags = [[0 for _ in range(W)] for _ in range(H)]
+
+    def tile(col: int, row: int) -> Image.Image:
+        return ts.crop((col * T, row * T, (col + 1) * T, (row + 1) * T))
+
+    def paste_g(gx: int, gy: int, col: int, row: int, walkable: bool | None = None) -> None:
+        t = tile(col, row)
+        ground.alpha_composite(t, (gx * T, gy * T))
+        if walkable is not None:
+            passages[gy][gx] = 0 if walkable else 15
+
+    def paste_rect(gx: int, gy: int, col0: int, row0: int, rw: int, rh: int, walkable: bool = False) -> None:
+        for dy in range(rh):
+            for dx in range(rw):
+                paste_g(gx + dx, gy + dy, col0 + dx, row0 + dy, walkable)
+
+    # 1. Floor (x=1..15, y=3..12)
+    for y in range(3, 13):
+        for x in range(1, 16):
+            # Subtle checkered beige floor
+            c = 1 if (x + y) % 2 == 0 else 2
+            paste_g(x, y, c, 0, walkable=True)
+
+    # Giant 4x4 Poké Ball inlay in the center of the lobby (x=6..9, y=7..10)
+    paste_rect(6, 7, 1, 0, 4, 4, walkable=True)
+    # Clean bottom-right corner of Poké Ball inlay (tile (4,3) had a small flower on it)
+    paste_g(9, 10, 2, 0, walkable=True)
+
+    # 2. Back wall (x=1..15, y=1..2)
+    for x in range(1, 16):
+        paste_g(x, 1, 5, 0, walkable=False)
+        paste_g(x, 2, 5, 1, walkable=False)
+
+    # Bookshelf (left wall: x=2..3, y=1..2)
+    paste_rect(2, 1, 6, 5, 2, 2, walkable=False)
+    # Kanto World Map on wall (x=11..12, y=2)
+    paste_rect(11, 2, 4, 12, 2, 1, walkable=False)
+
+    # 3. Healing Counter & Machine (x=6..10, y=2..5) — 100% symmetrical!
+    # Healing machine behind Nurse Joy (x=7..8, y=2..3)
+    paste_rect(7, 2, 2, 5, 2, 2, walkable=False)
+    # Left vertical side
+    paste_g(6, 3, 1, 7, walkable=False)
+    paste_g(6, 4, 1, 7, walkable=False)
+    # Right vertical side (mirrored left side for clean symmetry!)
+    right_side = tile(1, 7).transpose(Image.FLIP_LEFT_RIGHT)
+    ground.alpha_composite(right_side, (10 * T, 3 * T))
+    ground.alpha_composite(right_side, (10 * T, 4 * T))
+    passages[3][10] = 15
+    passages[4][10] = 15
+    # Counter front bar (y=5, x=6..10) — middle tile (8,5) has the white reception pad!
+    paste_g(6, 5, 1, 8, walkable=False)
+    paste_g(7, 5, 2, 8, walkable=False)
+    paste_g(8, 5, 3, 8, walkable=False)
+    paste_g(9, 5, 2, 8, walkable=False)
+    right_corner = tile(1, 8).transpose(Image.FLIP_LEFT_RIGHT)
+    ground.alpha_composite(right_corner, (10 * T, 5 * T))
+    passages[5][10] = 15
+    # Block behind counter so player cannot walk behind Nurse Joy
+    for cx in range(7, 10):
+        passages[3][cx] = 15
+        passages[4][cx] = 15
+
+    # 4. Official PC Terminal (top-right: x=13, y=2..3)
+    paste_g(13, 2, 7, 0, walkable=False)
+    paste_g(13, 3, 7, 1, walkable=False)
+
+    # 5. Potted Plants cleanly on the floor in all 4 corners
+    paste_rect(1, 3, 6, 0, 1, 2, walkable=False)
+    paste_rect(15, 3, 6, 0, 1, 2, walkable=False)
+    paste_rect(1, 11, 6, 0, 1, 2, walkable=False)
+    paste_rect(15, 11, 6, 0, 1, 2, walkable=False)
+
+    # 6. Cozy Lounge: Blue Sofa on left (x=2, y=7..8) + Glass Table & Stools on right (x=12..14, y=8..9)
+    paste_rect(2, 7, 0, 7, 1, 2, walkable=False)
+    paste_rect(13, 8, 6, 3, 2, 2, walkable=False)
+    paste_g(12, 8, 0, 20, walkable=False)
+    paste_g(12, 9, 0, 21, walkable=False)
+
+    # 7. Clean 2-tile Red Exit Mat at bottom center (x=7..8, y=12)
+    paste_g(7, 12, 1, 12, walkable=True)
+    paste_g(8, 12, 2, 12, walkable=True)
+
+    out_dir = os.path.join(GODOT_DIR, "assets/maps/viridian_pokecenter")
+    os.makedirs(out_dir, exist_ok=True)
+    ground.save(os.path.join(out_dir, "ground.png"))
+    overhead.save(os.path.join(out_dir, "overhead.png"))
+
+    map_data = {
+        "id": "viridian_pokecenter",
+        "name": "Centro Pokemon de Viridian",
+        "width": W,
+        "height": H,
+        "tile_size": T,
+        "spawn": [8, 11],
+        "anim_frames": 0,
+        "passages": passages,
+        "systemtags": systemtags,
+        "encounters": [],
+        "zones": [
+            {
+                "id": "viridian_pokecenter",
+                "name": "Centro Pokemon de Viridian",
+                "bgm": "pokemon_center",
+                "x_min": 0,
+                "x_max": W - 1,
+                "y_min": 0,
+                "y_max": H - 1,
+                "encounters": [],
+            }
+        ],
+        "hm_obstacles": [],
+        "warps": [
+            {"x": x, "y": 12, "to_map": "kanto_west", "to_x": 21, "to_y": VIRIDIAN_Y + 25, "to_dir": "down"}
+            for x in range(7, 9)
+        ],
+        "interactables": [
+            {"x": 8, "y": 5, "action": "heal_center", "lines": []},
+            {"x": 13, "y": 3, "action": "open_pc", "lines": []},
+            {"x": 2, "y": 2, "lines": ["Estante do Centro Pokemon: Guias sobre cuidados, status e evolucoes!"]},
+            {"x": 3, "y": 2, "lines": ["Estante do Centro Pokemon: Guias sobre cuidados, status e evolucoes!"]},
+            {"x": 11, "y": 2, "lines": ["Mapa de Kanto: Voce esta na Cidade de Viridian!"]},
+            {"x": 12, "y": 2, "lines": ["Mapa de Kanto: Voce esta na Cidade de Viridian!"]},
+        ],
+        "npcs": [
+            {
+                "id": "nurse_joy_center",
+                "name": "Enfermeira Joy",
+                "sprite": "res://assets/sprites/npc_nurse-01.png",
+                "x": 8,
+                "y": 4,
+                "dir": "down",
+                "lines": [],
+            },
+            {
+                "id": "center_lass",
+                "name": "Treinadora",
+                "sprite": "res://assets/sprites/npc_lass-01.png",
+                "x": 4,
+                "y": 8,
+                "dir": "right",
+                "lines": [
+                    "Treinadora: Aquele PC no canto direito guarda tanto seus Pokemon nas Boxes quanto seus itens extras!",
+                    "E sempre que seu time cansar, fale com a Enfermeira Joy no balcao!",
+                ],
+            },
+        ],
+    }
+    with open(os.path.join(out_dir, "map_data.json"), "w", encoding="utf-8") as f:
+        json.dump(map_data, f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
     main()
+
