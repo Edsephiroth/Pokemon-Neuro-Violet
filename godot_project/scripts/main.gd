@@ -18,6 +18,7 @@ const DIR_INFO := {
 var ds_font: Font
 var current_map_id: String = "kanto_west"
 var current_zone_id: String = "pallet_town"
+var current_zone_bgm: String = "pallet_town"
 var map_data: Dictionary = {}
 var map_zones: Array = []
 var map_w: int = 0
@@ -26,7 +27,6 @@ var passages: Array = []
 var systemtags: Array = []
 var map_encounters: Array = []
 var warp_map: Dictionary = {} # Vector2i -> Dictionary
-var hm_obstacle_nodes: Dictionary = {} # Vector2i -> Dictionary
 
 var ground_sprite: Sprite2D
 var anim_tile_sprite: Sprite2D
@@ -49,7 +49,7 @@ var current_bgm_id: String = ""
 var bgm_muted: bool = false
 var btn_audio: Button
 
-var player_grid: Vector2i = Vector2i(49, 115)
+var player_grid: Vector2i = Vector2i(21, 107)
 var player_dir: String = "down"
 var is_moving: bool = false
 var is_jumping: bool = false
@@ -61,7 +61,11 @@ var move_t: float = 0.0
 var move_duration: float = WALK_DURATION
 var step_parity: int = 0
 
-# Party, Bag, Key Items, Pokedex, Battle, Menu, Summary, Evolution & Town Map state
+# Trainer Card, Party, Bag, Key Items, Pokedex & UI Overlays
+var trainer_name: String = "Red"
+var trainer_money: int = 3000
+var adventure_start_date: String = ""
+var badges_earned: Array = [false, false, false, false, false, false, false, false]
 var party: Array = []
 var bag: Dictionary = {}
 var exp_share_on: bool = true
@@ -73,12 +77,16 @@ var in_menu: bool = false
 var in_pokedex: bool = false
 var in_evo: bool = false
 var in_town_map: bool = false
+var in_trainer_card: bool = false
+var in_hm_cutin: bool = false
 var battle_ui: BattleUI
 var summary_ui: SummaryUI
 var menu_ui: OverworldMenuUI
 var pokedex_ui: PokedexUI
 var evolution_ui: EvolutionUI
 var town_map_ui: TownMapUI
+var trainer_card_ui: TrainerCardUI
+var hm_cutin_ui: HMCutInUI
 var overworld_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # Dialogue state
@@ -94,6 +102,7 @@ var touch_pad_root: Control
 # UI nodes
 var ui_layer: CanvasLayer
 var root_ui: Control
+var forest_dark_rect: ColorRect
 var fade_rect: ColorRect
 var flash_rect: ColorRect
 var shutter_top: ColorRect
@@ -109,6 +118,8 @@ var dialogue_hint: Label
 
 func _ready() -> void:
 	overworld_rng.randomize()
+	var dt := Time.get_date_dict_from_system()
+	adventure_start_date = "%02d/%02d/%04d" % [int(dt["day"]), int(dt["month"]), int(dt["year"])]
 	ds_font = load("res://assets/fonts/PokemonDS.ttf")
 	BattleDB.ensure_loaded()
 	_init_starter_team()
@@ -234,6 +245,14 @@ func _build_ui() -> void:
 	root_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root_ui)
+
+	# Dark canopy overlay for Viridian Forest (active only inside Viridian Forest!)
+	forest_dark_rect = ColorRect.new()
+	forest_dark_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	forest_dark_rect.color = Color(0.02, 0.08, 0.05, 0.44)
+	forest_dark_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	forest_dark_rect.visible = false
+	root_ui.add_child(forest_dark_rect)
 
 	# Gen 4/5 Area Banner (top-left)
 	banner_panel = PanelContainer.new()
@@ -424,16 +443,15 @@ func _build_ui() -> void:
 		in_menu = false
 		_open_town_map()
 	)
+	menu_ui.open_trainer_card_requested.connect(func():
+		in_menu = false
+		_open_trainer_card()
+	)
 	menu_ui.save_requested.connect(_save_game)
 	menu_ui.toggle_audio_requested.connect(_toggle_audio)
 	menu_ui.toggle_exp_share_requested.connect(func(): exp_share_on = not exp_share_on)
 	menu_ui.pokedex_updated.connect(_register_pokedex)
 	menu_ui.evolution_requested.connect(_play_evolution_anim)
-	menu_ui.use_hm_requested.connect(func(hm_move: String):
-		in_menu = false
-		touch_pad_root.visible = true
-		_try_use_hm(hm_move, true)
-	)
 	root_ui.add_child(menu_ui)
 
 	# Official Pokédex UI overlay
@@ -452,6 +470,14 @@ func _build_ui() -> void:
 	)
 	root_ui.add_child(town_map_ui)
 
+	# Trainer Card UI overlay
+	trainer_card_ui = TrainerCardUI.new()
+	trainer_card_ui.closed.connect(func():
+		in_trainer_card = false
+		touch_pad_root.visible = true
+	)
+	root_ui.add_child(trainer_card_ui)
+
 	# Summary UI overlay (on top of both Overworld and Battle)
 	summary_ui = SummaryUI.new()
 	summary_ui.closed.connect(func():
@@ -460,6 +486,10 @@ func _build_ui() -> void:
 			touch_pad_root.visible = true
 	)
 	root_ui.add_child(summary_ui)
+
+	# Official HM Cut-In animation overlay
+	hm_cutin_ui = HMCutInUI.new()
+	root_ui.add_child(hm_cutin_ui)
 
 	# Animated Evolution UI overlay (topmost!)
 	evolution_ui = EvolutionUI.new()
@@ -503,7 +533,7 @@ func _build_ui() -> void:
 
 
 func _is_ui_busy() -> bool:
-	return in_battle or dialogue_active or is_warping or in_summary or in_menu or in_pokedex or in_evo or in_town_map
+	return in_battle or dialogue_active or is_warping or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin
 
 
 func _open_overworld_menu(jump_to_bag: bool = false) -> void:
@@ -527,6 +557,13 @@ func _open_town_map() -> void:
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
 	touch_pad_root.visible = false
 	town_map_ui.open(current_zone_id)
+
+
+func _open_trainer_card() -> void:
+	in_trainer_card = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_pad_root.visible = false
+	trainer_card_ui.open(trainer_name, trainer_money, adventure_start_date, pokedex_seen.size(), pokedex_caught.size(), badges_earned)
 
 
 func _play_evolution_anim(old_id: int, old_name: String, new_id: int, new_name: String, is_shiny: bool) -> void:
@@ -553,6 +590,9 @@ func _save_game() -> void:
 		"zone": current_zone_id,
 		"x": player_grid.x,
 		"y": player_grid.y,
+		"money": trainer_money,
+		"start_date": adventure_start_date,
+		"badges": badges_earned,
 		"bag": bag,
 		"exp_share_on": exp_share_on,
 		"pokedex_seen": pokedex_seen.keys(),
@@ -575,12 +615,15 @@ func _toggle_audio() -> void:
 
 
 func play_bgm(track_id: String, force_restart: bool = false) -> void:
-	if track_id == current_bgm_id and bgm_player.playing and not force_restart:
-		return
-	current_bgm_id = track_id
-	var path := "res://assets/audio/%s.mp3" % track_id
+	var resolved := track_id
+	var path := "res://assets/audio/%s.mp3" % resolved
 	if not ResourceLoader.exists(path):
+		resolved = "route_1"
+		path = "res://assets/audio/route_1.mp3"
+	if resolved == current_bgm_id and bgm_player.playing and not force_restart:
 		return
+	bgm_player.stop()
+	current_bgm_id = resolved
 	var stream = load(path)
 	if stream is AudioStreamMP3:
 		stream.loop = true
@@ -659,15 +702,11 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 			anim_textures.append(load(apath))
 	anim_tile_sprite.texture = anim_textures[0] if not anim_textures.is_empty() else null
 
-	# Clear previous NPCs, HM obstacles & warps
+	# Clear previous NPCs & warps
 	for entry in npc_nodes.values():
 		if is_instance_valid(entry["node"]):
 			entry["node"].queue_free()
 	npc_nodes.clear()
-	for obs in hm_obstacle_nodes.values():
-		if is_instance_valid(obs["node"]):
-			obs["node"].queue_free()
-	hm_obstacle_nodes.clear()
 	interactable_map.clear()
 	warp_map.clear()
 
@@ -677,25 +716,9 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 	for inter in map_data.get("interactables", []):
 		interactable_map[Vector2i(int(inter["x"]), int(inter["y"]))] = inter["lines"]
 
-	# Spawn interactive HM Field Obstacles (Cut trees & Rock Smash rocks)
-	for ob in map_data.get("hm_obstacles", []):
-		var ox := int(ob["x"])
-		var oy := int(ob["y"])
-		var okey := Vector2i(ox, oy)
-		var otype := str(ob.get("type", "cut"))
-		var root_ob := Node2D.new()
-		root_ob.position = Vector2(ox * TILE_SIZE, oy * TILE_SIZE)
-		root_ob.z_index = 4
-		var rect := ColorRect.new()
-		rect.size = Vector2(26, 26)
-		rect.position = Vector2(3, 3)
-		rect.color = Color(0.14, 0.56, 0.22, 0.96) if otype == "cut" else Color(0.50, 0.40, 0.32, 0.96)
-		root_ob.add_child(rect)
-		var badge := _ds_lbl("CUT" if otype == "cut" else "ROK", 10, Color(1, 1, 1))
-		badge.position = Vector2(4, 7)
-		root_ob.add_child(badge)
-		add_child(root_ob)
-		hm_obstacle_nodes[okey] = {"id": str(ob["id"]), "type": otype, "move": str(ob.get("move", otype)), "node": root_ob}
+	# Toggle dark forest canopy atmosphere inside Viridian Forest!
+	if forest_dark_rect != null:
+		forest_dark_rect.visible = (map_id == "viridian_forest")
 
 	for npc in map_data.get("npcs", []):
 		var gx := int(npc["x"])
@@ -753,9 +776,10 @@ func _update_zone_for_pos(cell: Vector2i, animate_banner: bool = true) -> void:
 			var zid := str(z.get("id", ""))
 			if zid != current_zone_id:
 				current_zone_id = zid
+				current_zone_bgm = str(z.get("bgm", "route_1"))
 				banner_label.text = str(z.get("name", zid))
 				map_encounters = z.get("encounters", map_encounters)
-				play_bgm(str(z.get("bgm", zid)))
+				play_bgm(current_zone_bgm)
 				if animate_banner:
 					banner_panel.position = Vector2(-220, 10)
 					var tw := create_tween()
@@ -768,7 +792,7 @@ func _set_player_frame(col: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if in_battle or in_summary or in_menu or in_pokedex or in_evo or in_town_map or is_warping:
+	if _is_ui_busy():
 		return
 	if event.is_action_pressed("open_menu") and not dialogue_active and not is_moving:
 		_open_overworld_menu()
@@ -786,52 +810,30 @@ func _find_hm_user(move_sym: String) -> PokemonInstance:
 	return null
 
 
-func _try_use_hm(hm_move: String, from_menu: bool = false) -> bool:
+func _try_use_hm(hm_move: String) -> void:
 	var target: Vector2i = player_grid + DIR_INFO[player_dir]["vec"]
 	if target.x < 0 or target.y < 0 or target.x >= map_w or target.y >= map_h:
-		if from_menu:
-			_start_dialogue(["Voce precisa estar exatamente na frente e olhando para o local onde o HM pode ser usado!"])
-		return false
-
+		return
 	var user := _find_hm_user(hm_move)
-	if hm_move == "cut" or hm_move == "rock_smash":
-		if hm_obstacle_nodes.has(target) and str(hm_obstacle_nodes[target]["move"]) == hm_move:
-			if user == null:
-				var req_txt := "HM01 Cut" if hm_move == "cut" else "HM06 Rock Smash"
-				_start_dialogue(["Este obstaculo pode ser removido com %s! Ensine-o a um Pokemon pela Bag (TMs/HMs)." % req_txt])
-				return true
-			var ob: Dictionary = hm_obstacle_nodes[target]
-			if is_instance_valid(ob["node"]):
-				ob["node"].queue_free()
-			hm_obstacle_nodes.erase(target)
-			_spawn_grass_rustle(target)
-			var verb := "cortou a arvore com Cut" if hm_move == "cut" else "quebrou a pedra com Rock Smash"
-			_start_dialogue(["%s %s!" % [user.nickname, verb]])
-			return true
-		if from_menu:
-			_start_dialogue(["Voce precisa estar exatamente na frente e olhando para a %s para usar %s!" % [("arvore fina" if hm_move == "cut" else "pedra rachada"), hm_move.to_upper()]])
-		return false
-
 	if hm_move == "surf":
 		var t_tag := int(systemtags[target.y][target.x])
 		if t_tag == 15 or t_tag == 21:
 			if user == null:
 				_start_dialogue(["A agua esta calma... Um Pokemon com HM03 Surf pode navegar aqui!"])
-				return true
+				return
+			in_hm_cutin = true
+			touch_pad_root.visible = false
+			await hm_cutin_ui.play_hm(user, "SURF")
+			in_hm_cutin = false
+			touch_pad_root.visible = true
 			is_surfing = true
 			player_sprite.modulate = Color(0.65, 0.90, 1.0, 1.0)
 			player_grid = target
 			player_node.position = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
-			_start_dialogue(["%s usou Surf! Navegando sobre a agua!" % user.nickname])
-			return true
-		if from_menu:
-			_start_dialogue(["Voce precisa estar exatamente na frente e olhando para a agua para usar SURF!"])
-		return false
-	return false
 
 
 func _handle_interact() -> void:
-	if in_battle or in_summary or in_menu or in_pokedex or in_evo or in_town_map or is_warping:
+	if in_battle or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin or is_warping:
 		return
 	if dialogue_active:
 		dialogue_index += 1
@@ -847,15 +849,11 @@ func _handle_interact() -> void:
 		return
 
 	var target: Vector2i = player_grid + DIR_INFO[player_dir]["vec"]
-	# Check HM field obstacles (Cut / Rock Smash) directly in front of player!
-	if hm_obstacle_nodes.has(target):
-		_try_use_hm(str(hm_obstacle_nodes[target]["move"]), false)
-		return
 	# Check Surf water tile directly in front of player!
 	if not is_surfing and target.x >= 0 and target.y >= 0 and target.x < map_w and target.y < map_h:
 		var t_tag := int(systemtags[target.y][target.x])
 		if t_tag == 15 or t_tag == 21:
-			_try_use_hm("surf", false)
+			_try_use_hm("surf")
 			return
 
 	if npc_nodes.has(target):
@@ -901,7 +899,7 @@ func _can_move(from_cell: Vector2i, dir_key: String) -> bool:
 	var to_cell: Vector2i = from_cell + info["vec"]
 	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= map_w or to_cell.y >= map_h:
 		return false
-	if npc_nodes.has(to_cell) or hm_obstacle_nodes.has(to_cell):
+	if npc_nodes.has(to_cell):
 		return false
 	var t_tag := int(systemtags[to_cell.y][to_cell.x])
 	if is_surfing:
@@ -1093,10 +1091,19 @@ func _trigger_wild_encounter() -> void:
 	is_warping = false
 
 
-func _on_battle_finished(_result: String) -> void:
+func _on_battle_finished(result: String) -> void:
+	is_warping = true
+	if result == "win":
+		trainer_money += 250
+	# Smooth transition returning from battle to overworld!
+	fade_rect.color = Color(0, 0, 0, 1.0)
 	in_battle = false
 	touch_pad_root.visible = true
 	banner_panel.visible = true
 	status_panel.visible = true
 	status_label.text = "Time: %d | Dex: %d | Esc: Menu" % [party.size(), pokedex_caught.size()]
-	play_bgm(current_zone_id if current_zone_id != "" else "pallet_town")
+	play_bgm(current_zone_bgm if current_zone_bgm != "" else "pallet_town", true)
+	var tw := create_tween()
+	tw.tween_property(fade_rect, "color:a", 0.0, 0.30)
+	await tw.finished
+	is_warping = false

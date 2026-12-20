@@ -1,4 +1,4 @@
-"""Exports PSDK Studio JSON database, Pokédex metadata, cries, footprints, icons & battle sprites into Godot 4 assets."""
+"""Exports ALL 807 Pokémon, ALL 935 items (Plates, Mega Stones, Berries, TMs/HMs, etc.), Red sprites, badges, transitions & battle assets."""
 from __future__ import annotations
 
 import csv
@@ -16,38 +16,14 @@ GFX_DIR = os.path.join(BASE_PSDK, "graphics")
 AUDIO_DIR = os.path.join(BASE_PSDK, "audio")
 GODOT_DIR = "/home/antigravity/pokemon-nv/godot_project"
 
-BALL_ITEMS = [
-    "poke_ball", "great_ball", "ultra_ball", "master_ball",
-    "premier_ball", "quick_ball", "dusk_ball", "net_ball", "timer_ball", "luxury_ball",
-]
-MEDICINE_ITEMS = [
-    "potion", "super_potion", "hyper_potion", "max_potion", "full_restore",
-    "revive", "max_revive", "antidote", "paralyze_heal", "burn_heal",
-    "ice_heal", "awakening", "full_heal", "rare_candy",
-]
-STONE_ITEMS = [
-    "fire_stone", "water_stone", "thunder_stone", "leaf_stone", "moon_stone",
-    "sun_stone", "shiny_stone", "dusk_stone", "dawn_stone", "ice_stone",
-]
-EVO_ITEMS = [
+EVO_ITEM_SYMS = {
     "kings_rock", "metal_coat", "dragon_scale", "up_grade", "dubious_disc",
     "protector", "electirizer", "magmarizer", "reaper_cloth", "prism_scale",
     "razor_claw", "razor_fang", "oval_stone", "deep_sea_tooth", "deep_sea_scale",
-    "whipped_dream", "sachet",
-]
-HELD_ITEMS = [
-    "leftovers", "oran_berry", "sitrus_berry", "lum_berry",
-    "choice_band", "choice_specs", "choice_scarf", "life_orb", "focus_sash",
-    "eviolite", "everstone", "lucky_egg", "soothe_bell", "shell_bell",
-    "rocky_helmet", "assault_vest",
-    "charcoal", "mystic_water", "miracle_seed", "magnet", "silk_scarf",
-    "black_belt", "poison_barb", "soft_sand", "sharp_beak", "twisted_spoon",
-    "silver_powder", "hard_stone", "spell_tag", "dragon_fang", "black_glasses",
-    "never_melt_ice",
-]
-KEY_ITEMS = ["bike", "exp_share"]
+    "whipped_dream", "sachet", "linking_cord",
+}
+SKIP_BIKE_SYMS = {"bike", "bike2", "bicycle", "mach_bike", "acro_bike"}
 
-# Official Pokédex color names in Portuguese for classic Kanto overrides + HSV fallback
 KANTO_COLORS = {
     1: "Verde", 2: "Verde", 3: "Verde", 4: "Vermelho", 5: "Vermelho", 6: "Vermelho",
     7: "Azul", 8: "Azul", 9: "Azul", 10: "Verde", 11: "Verde", 12: "Branco",
@@ -89,7 +65,6 @@ def _load_csv_col0(csv_id: int) -> list[str]:
         return []
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         rows = list(csv.reader(fh))
-    # Row 0 is header (en,fr,...); row i+1 corresponds to PSDK id i
     return [r[0].replace("\\n", " ").strip() if r else "" for r in rows[1:]]
 
 
@@ -100,19 +75,11 @@ def _guess_color_from_sprite(sprite_path: str) -> str:
         im = Image.open(sprite_path).convert("RGBA")
         counts: dict[str, int] = {}
         for r, g, b, a in im.getdata():
-            if a < 180:
-                continue
-            # skip near-black outlines
-            if r < 35 and g < 35 and b < 35:
+            if a < 180 or (r < 35 and g < 35 and b < 35):
                 continue
             h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
             if s < 0.16:
-                if v > 0.80:
-                    c = "Branco"
-                elif v < 0.30:
-                    c = "Preto"
-                else:
-                    c = "Cinza"
+                c = "Branco" if v > 0.80 else ("Preto" if v < 0.30 else "Cinza")
             else:
                 deg = h * 360.0
                 if deg < 18 or deg >= 340:
@@ -130,16 +97,61 @@ def _guess_color_from_sprite(sprite_path: str) -> str:
                 else:
                     c = "Rosa"
             counts[c] = counts.get(c, 0) + 1
-        if not counts:
-            return "Cinza"
-        return max(counts.items(), key=lambda kv: kv[1])[0]
+        return max(counts.items(), key=lambda kv: kv[1])[0] if counts else "Cinza"
     except Exception:
         return "Cinza"
 
 
+def _make_classic_red_sprite(src_path: str, dst_path: str) -> None:
+    """Recolor Ethan's yellow cap panel -> Red's iconic FireRed/HGSS crimson cap (white brim emblem)."""
+    if not os.path.exists(src_path):
+        return
+    im = Image.open(src_path).convert("RGBA")
+    px = im.load()
+    w, h = im.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a < 128:
+                continue
+            # Detect Ethan's bright yellow cap pixels (high R & G, low B) -> convert to Red's iconic crimson!
+            if r > 170 and g > 140 and b < 110 and (r - b) > 75:
+                px[x, y] = (min(255, int(r * 0.94)), int(g * 0.24), int(b * 0.30 + 28), a)
+            elif r > 120 and g > 100 and b < 75 and (g - b) > 45:
+                px[x, y] = (min(255, int(r * 0.92)), int(g * 0.22), int(b * 0.28 + 20), a)
+    im.save(dst_path)
+
+
+def _classify_item(sym: str, d: dict) -> str:
+    klass = str(d.get("klass", "Item"))
+    socket = int(d.get("socket", 1))
+    if klass == "BallItem":
+        return "ball"
+    if klass == "TechItem":
+        return "tm"
+    if klass == "StoneItem":
+        return "stone"
+    if sym in EVO_ITEM_SYMS:
+        return "evo_item"
+    if sym.endswith("_plate"):
+        return "plate"
+    if sym.endswith("ite") or sym.endswith("ite_x") or sym.endswith("ite_y") or sym in ("red_orb", "blue_orb"):
+        if sym not in ("ev_ite", "nugget", "meteorite", "star_piece", "revive", "max_revive", "antidote", "white_herb", "bright_powder"):
+            return "mega"
+    if sym.endswith("_berry"):
+        return "berry"
+    if klass in ("ConstantHealItem", "RateHealItem", "StatusHealItem", "StatusRateHealItem", "HealingItem", "PPHealItem", "AllPPHealItem", "LevelIncreaseItem", "EVBoostItem", "PPIncreaseItem"):
+        return "medicine"
+    if socket == 5:
+        return "key"
+    return "held"
+
+
 def export_battle_database() -> None:
     data_out = os.path.join(GODOT_DIR, "assets", "data")
+    ui_out = os.path.join(GODOT_DIR, "assets", "ui")
     os.makedirs(data_out, exist_ok=True)
+    os.makedirs(ui_out, exist_ok=True)
 
     # Copy Gen 4/5 PokemonDS font
     font_out = os.path.join(GODOT_DIR, "assets", "fonts")
@@ -148,7 +160,30 @@ def export_battle_database() -> None:
     if os.path.exists(font_src):
         shutil.copy2(font_src, os.path.join(font_out, "PokemonDS.ttf"))
 
-    # Load official PSDK CSV text tables
+    # Copy Trainer Card assets, Kanto Badges, Red Back/Front sprites, HM Cut-In backgrounds & Transitions
+    _make_classic_red_sprite(
+        os.path.join(GFX_DIR, "battlers", "hero_01_ethan.png"),
+        os.path.join(GODOT_DIR, "assets", "battle", "red_back.png"),
+    )
+    _make_classic_red_sprite(
+        os.path.join(GFX_DIR, "interface", "tcard", "player_m.png"),
+        os.path.join(ui_out, "red_tcard.png"),
+    )
+    for src_rel, dst_name in [
+        ("interface/tcard/badges.png", "kanto_badges.png"),
+        ("transitions/battle_bg.png", "battle_bg.png"),
+        ("transitions/battle_halo1.png", "battle_halo1.png"),
+        ("transitions/hexatr.png", "hexatr.png"),
+        ("transitions/hidden_move_background_01.png", "hm_bg_1.png"),
+        ("transitions/hidden_move_background_02.png", "hm_bg_2.png"),
+        ("transitions/hidden_move_background_03.png", "hm_bg_3.png"),
+        ("transitions/hidden_move_background_04.png", "hm_bg_4.png"),
+        ("transitions/hidden_move_background_05.png", "hm_bg_5.png"),
+    ]:
+        sp = os.path.join(GFX_DIR, src_rel)
+        if os.path.exists(sp):
+            shutil.copy2(sp, os.path.join(ui_out, dst_name))
+
     pkm_names = _load_csv_col0(100000)
     pkm_cats = _load_csv_col0(100001)
     pkm_descs = _load_csv_col0(100002)
@@ -158,23 +193,19 @@ def export_battle_database() -> None:
     # 1. Types (18)
     types_out = {}
     for p in sorted(glob.glob(os.path.join(STUDIO_DIR, "types", "*.json"))):
-        with open(p, "r", encoding="utf-8") as f:
-            d = json.load(f)
+        d = json.load(open(p, "r", encoding="utf-8"))
         sym = d["dbSymbol"]
-        dmg_to = {e["defensiveType"]: float(e["factor"]) for e in d.get("damageTo", [])}
         types_out[sym] = {
             "name": _pretty_name(sym),
             "color": d.get("color", "#A8A878"),
-            "damage_to": dmg_to,
+            "damage_to": {e["defensiveType"]: float(e["factor"]) for e in d.get("damageTo", [])},
         }
-    with open(os.path.join(data_out, "types.json"), "w", encoding="utf-8") as f:
-        json.dump(types_out, f, ensure_ascii=False, separators=(",", ":"))
+    json.dump(types_out, open(os.path.join(data_out, "types.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
     # 2. Natures (25)
     natures_out = {}
     for p in sorted(glob.glob(os.path.join(STUDIO_DIR, "natures", "*.json"))):
-        with open(p, "r", encoding="utf-8") as f:
-            d = json.load(f)
+        d = json.load(open(p, "r", encoding="utf-8"))
         sym = d["dbSymbol"]
         st = d.get("stats", {})
         natures_out[sym] = {
@@ -185,23 +216,13 @@ def export_battle_database() -> None:
             "spd": float(st.get("dfs", 100)) / 100.0,
             "spe": float(st.get("spd", 100)) / 100.0,
         }
-    with open(os.path.join(data_out, "natures.json"), "w", encoding="utf-8") as f:
-        json.dump(natures_out, f, ensure_ascii=False, separators=(",", ":"))
+    json.dump(natures_out, open(os.path.join(data_out, "natures.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
     # 3. Moves (all 728)
     moves_out = {}
     for p in sorted(glob.glob(os.path.join(STUDIO_DIR, "moves", "*.json"))):
-        with open(p, "r", encoding="utf-8") as f:
-            d = json.load(f)
+        d = json.load(open(p, "r", encoding="utf-8"))
         sym = d["dbSymbol"]
-        stages = [
-            {"stat": s["battleStage"], "mod": int(s["modificator"])}
-            for s in d.get("battleStageMod", [])
-        ]
-        statuses = [
-            {"status": s["status"], "chance": int(s.get("luckRate", 100))}
-            for s in d.get("moveStatus", [])
-        ]
         moves_out[sym] = {
             "name": _pretty_name(sym),
             "type": d.get("type", "normal"),
@@ -215,18 +236,15 @@ def export_battle_database() -> None:
             "method": d.get("battleEngineMethod", "s_basic"),
             "target": d.get("battleEngineAimedTarget", "adjacent_pokemon"),
             "direct": bool(d.get("isDirect", False)),
-            "stages": stages,
-            "statuses": statuses,
+            "stages": [{"stat": s["battleStage"], "mod": int(s["modificator"])} for s in d.get("battleStageMod", [])],
+            "statuses": [{"status": s["status"], "chance": int(s.get("luckRate", 100))} for s in d.get("moveStatus", [])],
         }
-    with open(os.path.join(data_out, "moves.json"), "w", encoding="utf-8") as f:
-        json.dump(moves_out, f, ensure_ascii=False, separators=(",", ":"))
+    json.dump(moves_out, open(os.path.join(data_out, "moves.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
-    # 4. ALL Pokemon in PSDK Studio (IDs 1..807)
+    # 4. ALL 807 Pokemon
     pokemon_out = {}
-    all_pids: list[int] = []
     for p in sorted(glob.glob(os.path.join(STUDIO_DIR, "pokemon", "*.json"))):
-        with open(p, "r", encoding="utf-8") as f:
-            d = json.load(f)
+        d = json.load(open(p, "r", encoding="utf-8"))
         pid = int(d.get("id", 0))
         if pid < 1 or pid > 807:
             continue
@@ -251,7 +269,6 @@ def export_battle_database() -> None:
                     tm_moves.append(mv)
         learnset.sort(key=lambda x: x[0])
 
-        # Parse full evolution rules (ignore regional form!=0 duplicates with map=-1)
         evos = []
         seen_evo_targets = set()
         for ev in f0.get("evolutions", []):
@@ -289,11 +306,9 @@ def export_battle_database() -> None:
                 seen_evo_targets.add(sig)
                 evos.append(entry)
 
-        # Official name, category, description from PSDK CSVs
         name = pkm_names[pid] if pid < len(pkm_names) and pkm_names[pid] else _pretty_name(sym)
         category = pkm_cats[pid] if pid < len(pkm_cats) and pkm_cats[pid] else "Pokemon"
         desc = pkm_descs[pid] if pid < len(pkm_descs) and pkm_descs[pid] else ""
-
         front_src = os.path.join(GFX_DIR, "pokedex", "pokefront", f"{pid:04d}.png")
         color = KANTO_COLORS.get(pid) or _guess_color_from_sprite(front_src)
 
@@ -308,20 +323,12 @@ def export_battle_database() -> None:
             "female_rate": float(f0.get("femaleRate", 50)),
             "types": types,
             "base": {
-                "hp": int(f0["baseHp"]),
-                "atk": int(f0["baseAtk"]),
-                "def": int(f0["baseDfe"]),
-                "spa": int(f0["baseAts"]),
-                "spd": int(f0["baseDfs"]),
-                "spe": int(f0["baseSpd"]),
+                "hp": int(f0["baseHp"]), "atk": int(f0["baseAtk"]), "def": int(f0["baseDfe"]),
+                "spa": int(f0["baseAts"]), "spd": int(f0["baseDfs"]), "spe": int(f0["baseSpd"]),
             },
             "evs": {
-                "hp": int(f0.get("evHp", 0)),
-                "atk": int(f0.get("evAtk", 0)),
-                "def": int(f0.get("evDfe", 0)),
-                "spa": int(f0.get("evAts", 0)),
-                "spd": int(f0.get("evDfs", 0)),
-                "spe": int(f0.get("evSpd", 0)),
+                "hp": int(f0.get("evHp", 0)), "atk": int(f0.get("evAtk", 0)), "def": int(f0.get("evDfe", 0)),
+                "spa": int(f0.get("evAts", 0)), "spd": int(f0.get("evDfs", 0)), "spe": int(f0.get("evSpd", 0)),
             },
             "abilities": [a for a in f0.get("abilities", []) if a and a != "__undef__"],
             "catch_rate": int(f0.get("catchRate", 45)),
@@ -331,61 +338,36 @@ def export_battle_database() -> None:
             "tm_moves": tm_moves,
             "evolutions": evos,
         }
-        all_pids.append(pid)
+    json.dump(pokemon_out, open(os.path.join(data_out, "pokemon.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
-    with open(os.path.join(data_out, "pokemon.json"), "w", encoding="utf-8") as f:
-        json.dump(pokemon_out, f, ensure_ascii=False, separators=(",", ":"))
-
-    # 5. Expanded Items (Balls, Medicine, Stones, Evo Items, Held Items, Key Items, ALL TMs & HMs)
+    # 5. Export ALL 930+ Pokémon Items from Data/Studio/items/*.json (Arceus Plates, Mega Stones, Berries, Balls, TMs/HMs, Key Items, etc.!)
     items_out = {}
-    used_icons: set[str] = set()
-    used_balls: set[str] = set()
-
-    def _add_item(sym: str, cat: str, override_sym: str | None = None) -> None:
-        p = os.path.join(STUDIO_DIR, "items", f"{sym}.json")
-        if not os.path.exists(p):
-            return
-        with open(p, "r", encoding="utf-8") as f:
-            d = json.load(f)
+    for fp in sorted(glob.glob(os.path.join(STUDIO_DIR, "items", "*.json"))):
+        d = json.load(open(fp, "r", encoding="utf-8"))
+        sym = str(d.get("dbSymbol", ""))
+        if not sym or sym in SKIP_BIKE_SYMS:
+            continue
         iid = int(d.get("id", 0))
-        out_sym = override_sym or sym
-        name = item_names[iid] if iid < len(item_names) and item_names[iid] else _pretty_name(out_sym)
+        cat = _classify_item(sym, d)
+        name = item_names[iid] if iid < len(item_names) and item_names[iid] else _pretty_name(sym)
         desc = item_descs[iid] if iid < len(item_descs) and item_descs[iid] else ""
-        icon = str(d.get("icon", "")).strip()
-        if icon:
-            used_icons.add(icon)
-        ball_spr = str(d.get("spriteFilename", "")).strip()
-        if ball_spr:
-            used_balls.add(ball_spr)
         entry = {
             "id": iid,
             "name": name,
             "desc": desc,
             "category": cat,
-            "klass": d.get("klass", "Item"),
+            "klass": str(d.get("klass", "Item")),
             "price": int(d.get("price", 0)),
             "catch_rate": float(d.get("catchRate", 0)),
             "hp_count": int(d.get("hpCount", 0)),
-            "icon": icon,
-            "sprite": ball_spr,
-            "holdable": bool(d.get("isHoldable", cat in ("held", "evo_item", "stone"))),
+            "icon": str(d.get("icon", "")).strip(),
+            "sprite": str(d.get("spriteFilename", "")).strip(),
+            "holdable": bool(d.get("isHoldable", cat in ("held", "plate", "mega", "berry", "evo_item", "stone"))),
         }
         if "move" in d and d["move"]:
             entry["move"] = str(d["move"])
-        items_out[out_sym] = entry
+        items_out[sym] = entry
 
-    for s in BALL_ITEMS:
-        _add_item(s, "ball")
-    for s in MEDICINE_ITEMS:
-        _add_item(s, "medicine")
-    for s in STONE_ITEMS:
-        _add_item(s, "stone")
-    for s in EVO_ITEMS:
-        _add_item(s, "evo_item")
-    for s in HELD_ITEMS:
-        _add_item(s, "held")
-    _add_item("exp_share", "key")
-    # Add Linking Cord for single-player trade evolutions (Machoke, Haunter, Kadabra, Graveler, etc.)
     items_out["linking_cord"] = {
         "id": 999,
         "name": "Linking Cord",
@@ -399,86 +381,23 @@ def export_battle_database() -> None:
         "sprite": "",
         "holdable": False,
     }
-    used_icons.add("216")
+    json.dump(items_out, open(os.path.join(data_out, "items.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
-    # Export all TMs & HMs
-    for fp in sorted(glob.glob(os.path.join(STUDIO_DIR, "items", "tm*.json")) + glob.glob(os.path.join(STUDIO_DIR, "items", "hm*.json"))):
-        sym = os.path.splitext(os.path.basename(fp))[0]
-        _add_item(sym, "tm")
-
-    with open(os.path.join(data_out, "items.json"), "w", encoding="utf-8") as f:
-        json.dump(items_out, f, ensure_ascii=False, separators=(",", ":"))
-
-    # 6. Copy sprites, footprints, item icons, ball sprites, battlebacks & cries
-    for sub in ["front", "back", "front_shiny", "back_shiny", "balls", "battlebacks", "footprints", "icons"]:
-        os.makedirs(os.path.join(GODOT_DIR, "assets", "battle", sub), exist_ok=True)
-    cries_dst = os.path.join(GODOT_DIR, "assets", "audio", "cries")
-    os.makedirs(cries_dst, exist_ok=True)
-
-    copied_sprites = 0
-    copied_footprints = 0
-    copied_cries = 0
-    for pid in sorted(set(all_pids)):
-        fn = f"{pid:04d}.png"
-        fn_shiny = f"{pid:04d}s.png"
-        for src_sub, dst_sub, src_fn in [
-            ("pokedex/pokefront", "front", fn),
-            ("pokedex/pokeback", "back", fn),
-            ("pokedex/pokefrontshiny", "front_shiny", fn_shiny),
-            ("pokedex/pokebackshiny", "back_shiny", fn_shiny),
-        ]:
-            src = os.path.join(GFX_DIR, src_sub, src_fn)
-            dst = os.path.join(GODOT_DIR, "assets", "battle", dst_sub, fn)
-            if os.path.exists(src):
-                if not os.path.exists(dst):
-                    shutil.copy2(src, dst)
-                copied_sprites += 1
-
-        fp_src = os.path.join(GFX_DIR, "pokedex", "footprints", fn)
-        fp_dst = os.path.join(GODOT_DIR, "assets", "battle", "footprints", fn)
-        if os.path.exists(fp_src):
-            if not os.path.exists(fp_dst):
-                shutil.copy2(fp_src, fp_dst)
-            copied_footprints += 1
-
-        cry_fn = f"{pid:04d}.ogg"
-        cry_src = os.path.join(AUDIO_DIR, "se", "cries", cry_fn)
-        cry_dst = os.path.join(cries_dst, cry_fn)
-        if os.path.exists(cry_src):
-            if not os.path.exists(cry_dst):
-                shutil.copy2(cry_src, cry_dst)
-            copied_cries += 1
-
-    # Item icons
+    # Copy ALL 926 item icons (only 320 KB total!)
+    icons_dst = os.path.join(GODOT_DIR, "assets", "battle", "icons")
+    os.makedirs(icons_dst, exist_ok=True)
     copied_icons = 0
-    for ic in used_icons:
-        src = os.path.join(GFX_DIR, "icons", f"{ic}.png")
-        if os.path.exists(src):
-            dst = os.path.join(GODOT_DIR, "assets", "battle", "icons", f"{ic}.png")
+    for fn in os.listdir(os.path.join(GFX_DIR, "icons")):
+        if fn.endswith(".png"):
+            dst = os.path.join(icons_dst, fn)
             if not os.path.exists(dst):
-                shutil.copy2(src, dst)
+                shutil.copy2(os.path.join(GFX_DIR, "icons", fn), dst)
             copied_icons += 1
 
-    # Ball sprites
-    for bfn in list(used_balls) + ["ball_1", "ball_2", "ball_3", "ball_4"]:
-        fname = bfn if bfn.endswith(".png") else f"{bfn}.png"
-        src = os.path.join(GFX_DIR, "ball", fname)
-        if os.path.exists(src):
-            shutil.copy2(src, os.path.join(GODOT_DIR, "assets", "battle", "balls", fname))
-
-    for bg in ["back_grass.png", "back_tall_grass.png", "back_sea.png", "back_urban.png"]:
-        src = os.path.join(GFX_DIR, "battlebacks", bg)
-        if os.path.exists(src):
-            shutil.copy2(src, os.path.join(GODOT_DIR, "assets", "battle", "battlebacks", bg))
-
-    ic_shiny = os.path.join(GFX_DIR, "pokedex", "ic_shiny.png")
-    if os.path.exists(ic_shiny):
-        shutil.copy2(ic_shiny, os.path.join(GODOT_DIR, "assets", "battle", "ic_shiny.png"))
-
     print(
-        f"Exported: {len(pokemon_out)} Pokemon, {len(moves_out)} moves, "
-        f"{len(types_out)} types, {len(natures_out)} natures, {len(items_out)} items, "
-        f"{copied_sprites} sprites, {copied_footprints} footprints, {copied_icons} icons, {copied_cries} cries."
+        f"Exported ALL: {len(pokemon_out)} Pokemon, {len(moves_out)} moves, "
+        f"{len(items_out)} items (Plates/Mega Stones/Berries/TMs/HMs/Balls/Key), "
+        f"{copied_icons} item icons, Red sprites, Kanto badges & HM transitions!"
     )
 
 

@@ -5,12 +5,12 @@ signal closed
 signal open_pokemon_requested
 signal open_pokedex_requested
 signal open_town_map_requested
+signal open_trainer_card_requested
 signal save_requested
 signal toggle_audio_requested
 signal toggle_exp_share_requested
 signal pokedex_updated(dex_id: int, is_caught: bool)
 signal evolution_requested(old_dex_id: int, old_name: String, new_dex_id: int, new_name: String, is_shiny: bool)
-signal use_hm_requested(hm_move: String)
 
 var ds_font: Font
 var party: Array = []
@@ -19,11 +19,12 @@ var current_zone_id: String = "pallet_town"
 var bgm_muted: bool = false
 var exp_share_on: bool = false
 
-# Navigation state: "grid", "bag", "hms", "options", "debug"
+# Navigation state: "grid", "bag", "options", "debug"
 var active_sub: String = "grid"
 var active_bag_tab: String = "ball"
 var active_debug_tab: String = "pokemon"
 var debug_pkm_search: String = ""
+var debug_item_search: String = ""
 var debug_pkm_level: int = 15
 var debug_pkm_shiny: bool = false
 var debug_item_cat: String = "ball"
@@ -41,13 +42,13 @@ var toast_lbl: Label
 
 const MENU_DEFS := [
 	{"id": "pokemon", "label": "POKEMON",  "icon": "PKM", "accent": Color(0.90, 0.22, 0.24), "desc": "Ver time, Sumario (Nature, Habilidade, Item, IVs, EVs e golpes)"},
-	{"id": "bag",     "label": "BAG",      "icon": "BAG", "accent": Color(0.92, 0.56, 0.14), "desc": "Pokebolas, Cura, Pedras Evolutivas, Held Items, TMs/HMs e Key Items"},
+	{"id": "bag",     "label": "BAG",      "icon": "BAG", "accent": Color(0.92, 0.56, 0.14), "desc": "Pokebolas, Cura, Pedras, Placas, Mega Stones, Berries, Held, TMs/HMs e Key Items"},
 	{"id": "pokedex", "label": "POKEDEX",  "icon": "DEX", "accent": Color(0.68, 0.26, 0.86), "desc": "Pokedex oficial com descricoes, peso, altura, cor, pegada e som"},
-	{"id": "map",     "label": "TOWN MAP", "icon": "MAP", "accent": Color(0.20, 0.74, 0.34), "desc": "Mapa interativo de Kanto com seta controlada pelo jogador"},
+	{"id": "map",     "label": "TOWN MAP", "icon": "MAP", "accent": Color(0.20, 0.74, 0.34), "desc": "Mapa interativo de Kanto com seletor controlado pelo jogador"},
+	{"id": "trainer", "label": "TRAINER",  "icon": "TRN", "accent": Color(0.88, 0.28, 0.42), "desc": "Cartao de Treinador: foto, nome, insignias, dinheiro, inicio e Pokedex"},
 	{"id": "save",    "label": "SAVE",     "icon": "SAV", "accent": Color(0.18, 0.72, 0.88), "desc": "Salvar seu progresso, time, itens e Pokedex"},
-	{"id": "hms",     "label": "HMs",      "icon": "HM",  "accent": Color(0.16, 0.62, 0.52), "desc": "Ativar Cut, Surf ou Rock Smash (fique de frente para o obstaculo!)"},
 	{"id": "options", "label": "OPTIONS",  "icon": "OPT", "accent": Color(0.28, 0.42, 0.86), "desc": "Configurar Som ON/OFF, Exp. Share e controles"},
-	{"id": "debug",   "label": "DEBUG",    "icon": "DBG", "accent": Color(0.16, 0.18, 0.24), "desc": "Menu Debug: pegar qualquer Pokemon (1-807) e qualquer Item/TM/HM"},
+	{"id": "debug",   "label": "DEBUG",    "icon": "DBG", "accent": Color(0.16, 0.18, 0.24), "desc": "Menu Debug: pegar qualquer Pokemon (1-807) e qualquer um dos 932 Itens"},
 ]
 
 
@@ -262,6 +263,15 @@ func open(p_party: Array, p_bag: Dictionary, zone_id: String, is_muted: bool, is
 	cursor_idx = 0
 	visible = true
 	_show_grid()
+	modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", 1.0, 0.15)
+
+
+func _animate_sub_in() -> void:
+	sub_panel.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_property(sub_panel, "modulate:a", 1.0, 0.14)
 
 
 func _close() -> void:
@@ -345,21 +355,25 @@ func _activate_menu_item(id: String) -> void:
 			open_pokemon_requested.emit()
 		"bag":
 			_open_bag_sub(active_bag_tab)
+			_animate_sub_in()
 		"pokedex":
 			visible = false
 			open_pokedex_requested.emit()
 		"map":
 			visible = false
 			open_town_map_requested.emit()
+		"trainer":
+			visible = false
+			open_trainer_card_requested.emit()
 		"save":
 			save_requested.emit()
 			objective_lbl.text = "PROGRESSO SALVO! Time, Bag, Key Items e Pokedex guardados."
-		"hms":
-			_open_hms_sub()
 		"options":
 			_open_options_sub()
+			_animate_sub_in()
 		"debug":
 			_open_debug_sub(active_debug_tab)
+			_animate_sub_in()
 
 
 func _clear_sub() -> void:
@@ -383,7 +397,7 @@ func _add_tab_btn(label: String, is_active: bool, cb: Callable) -> void:
 
 
 # ======================================================================
-# FULL BAG (Balls, Cura, Evolucao, Held Items, TMs/HMs, Key Items)
+# FULL BAG (Balls, Cura, Evolucao, Placas/Mega, Held/Berries, TMs/HMs, Key)
 # ======================================================================
 func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 	active_sub = "bag"
@@ -394,11 +408,11 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 	_clear_sub()
 
 	var tabs := [
-		["ball", "Pokebolas"],
+		["ball", "Bolas"],
 		["medicine", "Cura"],
 		["evo", "Evolucao"],
-		["held", "Held Items"],
-		["tm", "TMs / HMs"],
+		["held", "Held/Placas/Mega"],
+		["tm", "TMs/HMs"],
 		["key", "Key Items"],
 	]
 	for t in tabs:
@@ -418,6 +432,8 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 		var it: Dictionary = BattleDB.items.get(sym, {})
 		var cat := str(it.get("category", ""))
 		if tab == "evo" and (cat == "stone" or cat == "evo_item"):
+			matching.append(str(sym))
+		elif tab == "held" and (cat == "held" or cat == "plate" or cat == "mega" or cat == "berry"):
 			matching.append(str(sym))
 		elif cat == tab:
 			matching.append(str(sym))
@@ -779,31 +795,67 @@ func _open_debug_sub(tab: String = "pokemon", feedback: String = "") -> void:
 			)
 			row.add_child(add_b)
 	else:
-		# Debug Give ANY Item
+		# Debug Give ANY of the 932 Items (with Search + Plates/Mega/Berries!)
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 6)
+		sub_content.add_child(srow)
+		var isearch := LineEdit.new()
+		isearch.placeholder_text = "Buscar qualquer item (ex: plate, mega, charizardite, berry, tm)..."
+		isearch.text = debug_item_search
+		isearch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if ds_font: isearch.add_theme_font_override("font", ds_font)
+		isearch.add_theme_font_size_override("font_size", 13)
+		isearch.text_submitted.connect(func(t: String):
+			debug_item_search = t.strip_edges()
+			_open_debug_sub("items")
+		)
+		srow.add_child(isearch)
+		var sgo := Button.new()
+		sgo.text = "Buscar"
+		sgo.focus_mode = Control.FOCUS_NONE
+		if ds_font: sgo.add_theme_font_override("font", ds_font)
+		sgo.add_theme_font_size_override("font_size", 12)
+		_style_btn(sgo, Color(0.18, 0.44, 0.78), Color(1, 1, 1), Color(1, 1, 1), 6, 1, 8, 3)
+		sgo.pressed.connect(func():
+			debug_item_search = isearch.text.strip_edges()
+			_open_debug_sub("items")
+		)
+		srow.add_child(sgo)
+
 		var cat_row := HBoxContainer.new()
-		cat_row.add_theme_constant_override("separation", 4)
+		cat_row.add_theme_constant_override("separation", 3)
 		sub_content.add_child(cat_row)
-		for ct in [["ball", "Bolas"], ["medicine", "Cura"], ["stone", "Pedras"], ["evo_item", "Evo Itens"], ["held", "Held"], ["key", "Key"], ["tm", "TMs/HMs"]]:
+		for ct in [["ball", "Bolas"], ["medicine", "Cura"], ["stone", "Pedras"], ["plate", "Placas"], ["mega", "Mega"], ["berry", "Berries"], ["held", "Held"], ["tm", "TMs/HMs"], ["key", "Key"]]:
 			var cid: String = str(ct[0])
 			var cb := Button.new()
 			cb.text = str(ct[1])
 			cb.focus_mode = Control.FOCUS_NONE
 			if ds_font: cb.add_theme_font_override("font", ds_font)
 			cb.add_theme_font_size_override("font_size", 11)
-			_style_btn(cb, Color(0.18, 0.44, 0.78) if cid == debug_item_cat else Color(0.32, 0.36, 0.44), Color(1, 1, 1), Color(1, 1, 1), 6, 1, 6, 2)
+			_style_btn(cb, Color(0.18, 0.44, 0.78) if cid == debug_item_cat else Color(0.32, 0.36, 0.44), Color(1, 1, 1), Color(1, 1, 1), 6, 1, 5, 2)
 			cb.pressed.connect(func():
 				debug_item_cat = cid
+				debug_item_search = ""
 				_open_debug_sub("items")
 			)
 			cat_row.add_child(cb)
 
+		var iq := debug_item_search.to_lower()
 		var keys: Array[String] = []
 		for sym in BattleDB.items.keys():
-			if str(BattleDB.items[sym].get("category", "")) == debug_item_cat:
+			var it_d: Dictionary = BattleDB.items[sym]
+			if iq != "":
+				if iq in str(it_d["name"]).to_lower() or iq in str(sym).to_lower():
+					keys.append(str(sym))
+			elif str(it_d.get("category", "")) == debug_item_cat:
 				keys.append(str(sym))
 		keys.sort()
 
+		var shown_i := 0
 		for sym in keys:
+			if shown_i >= 50:
+				break
+			shown_i += 1
 			var it: Dictionary = BattleDB.items[sym]
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 6)
@@ -819,14 +871,14 @@ func _open_debug_sub(tab: String = "pokemon", feedback: String = "") -> void:
 				row.add_child(ic)
 
 			var title_s := str(it["name"])
-			if debug_item_cat == "tm" and it.has("move"):
+			if str(it.get("category", "")) == "tm" and it.has("move"):
 				title_s += " (%s)" % str(BattleDB.moves.get(str(it["move"]), {"name": str(it["move"])})["name"])
-			var lb := _lbl("%s  (Bag: %d)" % [title_s, int(bag.get(sym, 0))], 13, Color(0.10, 0.14, 0.22))
+			var lb := _lbl("%s  (Bag: %d)" % [title_s, int(bag.get(sym, 0))], 14, Color(0.10, 0.14, 0.22))
 			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(lb)
 
 			var sym_c: String = sym
-			var amt := 1 if debug_item_cat in ["key", "tm"] else 5
+			var amt := 1 if str(it.get("category", "")) in ["key", "tm", "plate", "mega"] else 5
 			var gb := Button.new()
 			gb.text = "+%d" % amt
 			gb.focus_mode = Control.FOCUS_NONE
@@ -838,53 +890,6 @@ func _open_debug_sub(tab: String = "pokemon", feedback: String = "") -> void:
 				_open_debug_sub("items", "Recebeu +%d %s!" % [amt, str(it["name"])])
 			)
 			row.add_child(gb)
-
-
-func _open_hms_sub() -> void:
-	active_sub = "hms"
-	main_grid_root.visible = false
-	sub_panel.visible = true
-	sub_title_lbl.text = "HMs DE CAMPO (FIQUE DE FRENTE PARA O OBSTACULO)"
-	_clear_sub()
-
-	sub_content.add_child(_lbl("Ative um HM aprendido por um Pokemon do seu time. Voce precisa estar exatamente na frente e olhando para a arvore/pedra/agua!", 15, Color(0.18, 0.24, 0.34)))
-
-	var hm_defs := [
-		{"move": "cut",        "label": "HM01 Cut (Cortar arvore fina)"},
-		{"move": "surf",       "label": "HM03 Surf (Navegar na agua)"},
-		{"move": "rock_smash", "label": "HM06 Rock Smash (Quebrar pedra rachada)"},
-	]
-	for hd in hm_defs:
-		var mv: String = str(hd["move"])
-		var learner_name := ""
-		for m in party:
-			for slot in m.moves:
-				if str(slot["id"]) == mv:
-					learner_name = m.nickname
-					break
-			if learner_name != "":
-				break
-
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		sub_content.add_child(row)
-		var lb := _lbl("%s — %s" % [str(hd["label"]), ("Aprendido por " + learner_name) if learner_name != "" else "Nenhum Pokemon do time sabe"], 15, Color(0.10, 0.14, 0.22))
-		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lb)
-
-		var ub := Button.new()
-		ub.text = "Ativar" if learner_name != "" else "Indisponivel"
-		ub.disabled = (learner_name == "")
-		ub.focus_mode = Control.FOCUS_NONE
-		if ds_font: ub.add_theme_font_override("font", ds_font)
-		ub.add_theme_font_size_override("font_size", 14)
-		_style_btn(ub, Color(0.16, 0.62, 0.42) if learner_name != "" else Color(0.55, 0.58, 0.64), Color(1, 1, 1), Color(1, 1, 1), 8, 1, 12, 4)
-		var mv_c := mv
-		ub.pressed.connect(func():
-			visible = false
-			use_hm_requested.emit(mv_c)
-		)
-		row.add_child(ub)
 
 
 func _open_options_sub() -> void:

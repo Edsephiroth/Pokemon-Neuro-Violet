@@ -125,6 +125,18 @@ func _build_layout() -> void:
 	bg_rect.texture = load("res://assets/battle/battlebacks/back_tall_grass.png")
 	arena.add_child(bg_rect)
 
+	# Attack-specific elemental atmosphere backdrop (from graphics/transitions/battle_halo1.png)
+	var atk_bg := TextureRect.new()
+	atk_bg.name = "AtkBgOverlay"
+	atk_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	atk_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	atk_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	if ResourceLoader.exists("res://assets/ui/battle_halo1.png"):
+		atk_bg.texture = load("res://assets/ui/battle_halo1.png")
+	atk_bg.modulate = Color(1, 1, 1, 0.0)
+	atk_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arena.add_child(atk_bg)
+
 	# Large Enemy Pokemon Sprite (upper-right)
 	enemy_sprite = TextureRect.new()
 	enemy_sprite.anchor_left = 0.56
@@ -136,21 +148,21 @@ func _build_layout() -> void:
 	enemy_sprite.pivot_offset = Vector2(108, 86)
 	arena.add_child(enemy_sprite)
 
-	# Large Player Pokemon Sprite (lower-left)
+	# Larger Player Pokemon Sprite closer to the left!
 	player_sprite = TextureRect.new()
-	player_sprite.anchor_left = 0.04
-	player_sprite.anchor_top = 0.24
-	player_sprite.anchor_right = 0.44
-	player_sprite.anchor_bottom = 0.78
+	player_sprite.anchor_left = -0.02
+	player_sprite.anchor_top = 0.14
+	player_sprite.anchor_right = 0.46
+	player_sprite.anchor_bottom = 0.80
 	player_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	player_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	player_sprite.pivot_offset = Vector2(108, 92)
+	player_sprite.pivot_offset = Vector2(128, 112)
 	arena.add_child(player_sprite)
 
 	# Red Back Trainer Sprite (throws Poké Ball at battle start!)
 	red_back_sprite = TextureRect.new()
-	red_back_sprite.anchor_left = 0.04
-	red_back_sprite.anchor_top = 0.28
+	red_back_sprite.anchor_left = 0.00
+	red_back_sprite.anchor_top = 0.24
 	red_back_sprite.anchor_right = 0.40
 	red_back_sprite.anchor_bottom = 0.80
 	red_back_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -410,7 +422,7 @@ func _process(delta: float) -> void:
 
 
 func _set_red_frame(frame_idx: int) -> void:
-	var sheet: Texture2D = load("res://assets/battle/hero_01_red.png")
+	var sheet: Texture2D = load("res://assets/battle/red_back.png")
 	if sheet == null:
 		return
 	var at := AtlasTexture.new()
@@ -421,9 +433,9 @@ func _set_red_frame(frame_idx: int) -> void:
 
 func _play_entrance_hop(rect: TextureRect) -> void:
 	var tw := create_tween()
-	tw.tween_property(rect, "scale", Vector2(1.12, 0.88), 0.09)
-	tw.tween_property(rect, "scale", Vector2(0.92, 1.12), 0.11)
-	tw.tween_property(rect, "scale", Vector2.ONE, 0.10)
+	tw.tween_property(rect, "scale", Vector2(1.12, 0.88), 0.08)
+	tw.tween_property(rect, "scale", Vector2(0.92, 1.12), 0.09)
+	tw.tween_property(rect, "scale", Vector2.ONE, 0.08)
 
 
 func _play_red_send_out() -> void:
@@ -431,49 +443,49 @@ func _play_red_send_out() -> void:
 	msg_panel.visible = true
 	msg_label.text = "Vai, %s!" % player_mon.nickname
 
-	# Switch Red to throwing arm frame (Frame 1) and slide him off-screen left
+	# Switch Red to throwing arm frame (Frame 1) and slide him off-screen FAST!
 	_set_red_frame(1)
 	var red_orig_l := red_back_sprite.anchor_left
 	var red_orig_r := red_back_sprite.anchor_right
 	var rtw := create_tween().set_parallel(true)
-	rtw.tween_property(red_back_sprite, "anchor_left", -0.35, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	rtw.tween_property(red_back_sprite, "anchor_right", 0.01, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	rtw.tween_property(red_back_sprite, "anchor_left", -0.42, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	rtw.tween_property(red_back_sprite, "anchor_right", -0.02, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
-	# Throw closed Poké Ball in an arc from Red's hand to player Pokémon spot!
+	# Fast crisp Poké Ball throw arc!
 	ball_sprite.texture = _get_ball_texture("poke_ball", 3)
 	ball_sprite.visible = true
 	ball_sprite.modulate = Color(1, 1, 1, 1)
 	ball_sprite.rotation = 0.0
-	var start_p := _sprite_center(red_back_sprite) - Vector2(10, 36)
-	var land_p := _sprite_center(player_sprite) - Vector2(34, 18)
-	var arc_mid := (start_p + land_p) * 0.5 + Vector2(0, -68)
+	var start_p := _sprite_center(red_back_sprite) - Vector2(12, 34)
+	var land_p := _sprite_center(player_sprite) - Vector2(34, 16)
+	var arc_mid := (start_p + land_p) * 0.5 + Vector2(0, -64)
 	ball_sprite.position = start_p
 
 	var btw := create_tween()
-	btw.tween_property(ball_sprite, "position", arc_mid, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	btw.parallel().tween_property(ball_sprite, "rotation", PI, 0.18)
-	btw.tween_property(ball_sprite, "position", land_p, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	btw.parallel().tween_property(ball_sprite, "rotation", TAU, 0.18)
+	btw.tween_property(ball_sprite, "position", arc_mid, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	btw.parallel().tween_property(ball_sprite, "rotation", PI, 0.11)
+	btw.tween_property(ball_sprite, "position", land_p, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	btw.parallel().tween_property(ball_sprite, "rotation", TAU, 0.11)
 	await btw.finished
 
 	# Open Poké Ball flash frames (4 -> 5 -> 6 -> 7 -> 8)
 	for f_idx in [4, 5, 6, 7, 8]:
 		ball_sprite.texture = _get_ball_texture("poke_ball", f_idx)
-		await get_tree().create_timer(0.05).timeout
+		await get_tree().create_timer(0.032).timeout
 	ball_sprite.visible = false
 	red_back_sprite.visible = false
 	red_back_sprite.anchor_left = red_orig_l
 	red_back_sprite.anchor_right = red_orig_r
 
 	# Reveal player Pokémon emerging from bright flash + cry + hop!
-	_spawn_burst_particles(_sprite_center(player_sprite), Color(1.0, 0.96, 0.78), 12, 52.0)
+	_spawn_burst_particles(_sprite_center(player_sprite), Color(1.0, 0.96, 0.78), 12, 56.0)
 	player_sprite.visible = true
 	player_card.visible = true
 	player_sprite.scale = Vector2(0.15, 0.15)
 	player_sprite.modulate = Color(2.5, 2.5, 2.5, 1.0)
 	var pop := create_tween().set_parallel(true)
-	pop.tween_property(player_sprite, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	pop.tween_property(player_sprite, "modulate", Color(1, 1, 1, 1), 0.24)
+	pop.tween_property(player_sprite, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	pop.tween_property(player_sprite, "modulate", Color(1, 1, 1, 1), 0.18)
 	await pop.finished
 
 	var p_cry := BattleDB.get_cry_stream(player_mon.dex_id)
@@ -481,7 +493,7 @@ func _play_red_send_out() -> void:
 		cry_player.stream = p_cry
 		cry_player.play()
 	_play_entrance_hop(player_sprite)
-	await get_tree().create_timer(0.28).timeout
+	await get_tree().create_timer(0.18).timeout
 	animating = false
 
 
@@ -760,7 +772,17 @@ func _play_attack_anim(is_player_attacking: bool, m_sym: String, mdata: Dictiona
 		await tw.finished
 
 	var target_rect := atk_rect if bool(fx["on_user"]) else def_rect
+	var atk_bg: TextureRect = arena.get_node_or_null("AtkBgOverlay")
+	var m_type_str := str(mdata.get("type", "normal"))
+	if atk_bg != null and m_type_str != "normal" and int(mdata.get("power", 0)) >= 40:
+		var tc := BattleDB.get_type_color(m_type_str)
+		atk_bg.modulate = Color(tc.r, tc.g, tc.b, 0.0)
+		var bg_in := create_tween()
+		bg_in.tween_property(atk_bg, "modulate:a", 0.55, 0.12)
 	await _play_spritesheet_fx(str(fx["key"]), _sprite_center(target_rect), fx["tint"])
+	if atk_bg != null and atk_bg.modulate.a > 0.01:
+		var bg_out := create_tween()
+		bg_out.tween_property(atk_bg, "modulate:a", 0.0, 0.16)
 
 	if not bool(fx["on_user"]):
 		var def_orig := def_rect.position
