@@ -377,7 +377,10 @@ func _build_event_card(badge: String, species_id: String, zone_name: String, des
 # ============================================================
 func _render_pokemon_storage() -> void:
 	title_lbl.text = "PC DE BILL — BOX %d / %d" % [current_box + 1, NUM_BOXES]
-	sub_lbl.text = "Equipe (%d/6) a esquerda | Box %d a direita. Clique para depositar, retirar ou soltar." % [party.size(), current_box + 1]
+	sub_lbl.text = "Equipe (%d/6) a esquerda | Box %d a direita. Clique em um Pokemon da Box para colocar na Party ou trocar!" % [party.size(), current_box + 1]
+
+	var box_arr: Array = pc_boxes[current_box]
+	var has_box_sel := (selected_box_slot >= 0 and selected_box_slot < box_arr.size() and box_arr[selected_box_slot] != null)
 
 	var hb := HBoxContainer.new()
 	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -386,15 +389,15 @@ func _render_pokemon_storage() -> void:
 
 	# LEFT PANEL: PARTY (6 slots)
 	var left_panel := PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(250, 0)
+	left_panel.custom_minimum_size = Vector2(255, 0)
 	left_panel.add_theme_stylebox_override("panel", _sb(Color(0.08, 0.16, 0.28, 0.95), Color(0.35, 0.65, 0.95), 8, 2))
 	hb.add_child(left_panel)
 
 	var lv := VBoxContainer.new()
-	lv.add_theme_constant_override("separation", 6)
+	lv.add_theme_constant_override("separation", 5)
 	left_panel.add_child(lv)
 
-	lv.add_child(_lbl("EQUIPE ATUAL (%d/6)" % party.size(), 16, Color(1.0, 0.92, 0.45)))
+	lv.add_child(_lbl("PARTY ATUAL (%d/6)" % party.size(), 16, Color(1.0, 0.92, 0.45)))
 
 	for i in range(6):
 		if i < party.size():
@@ -402,10 +405,10 @@ func _render_pokemon_storage() -> void:
 			var is_sel := (selected_party_idx == i)
 			var row_btn := Button.new()
 			row_btn.focus_mode = Control.FOCUS_NONE
-			row_btn.custom_minimum_size = Vector2(0, 44)
+			row_btn.custom_minimum_size = Vector2(0, 42)
 			row_btn.add_theme_stylebox_override("normal", _sb(
-				Color(0.22, 0.42, 0.68) if is_sel else Color(0.12, 0.22, 0.36),
-				Color(1.0, 0.92, 0.40) if is_sel else Color(0.35, 0.55, 0.80), 6, 2
+				Color(0.22, 0.46, 0.72) if is_sel else (Color(0.14, 0.34, 0.44) if has_box_sel else Color(0.12, 0.22, 0.36)),
+				Color(1.0, 0.92, 0.40) if is_sel else (Color(0.45, 0.95, 0.72) if has_box_sel else Color(0.35, 0.55, 0.80)), 6, 2
 			))
 			var rh := HBoxContainer.new()
 			rh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -414,7 +417,7 @@ func _render_pokemon_storage() -> void:
 			row_btn.add_child(rh)
 
 			var ico := TextureRect.new()
-			ico.custom_minimum_size = Vector2(36, 36)
+			ico.custom_minimum_size = Vector2(34, 34)
 			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -423,30 +426,42 @@ func _render_pokemon_storage() -> void:
 				ico.texture = load(sp_p)
 			rh.add_child(ico)
 
-			var info := _lbl("%s  Nv.%d\nHP %d/%d" % [m.nickname, m.level, m.hp, m.max_hp], 13, Color(1, 1, 1))
+			var swap_hint := " [Trocar]" if has_box_sel else ""
+			var info := _lbl("%s  Nv.%d%s\nHP %d/%d" % [m.nickname, m.level, swap_hint, m.hp, m.max_hp], 12, Color(1, 1, 1))
 			info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			rh.add_child(info)
 
 			var idx: int = i
 			row_btn.pressed.connect(func():
-				selected_party_idx = idx
-				selected_box_slot = -1
-				_render()
+				if has_box_sel:
+					_swap_party_and_box(idx, selected_box_slot)
+				else:
+					selected_party_idx = idx
+					selected_box_slot = -1
+					_render()
 			)
 			lv.add_child(row_btn)
 		else:
-			var empty_l := _lbl("— Slot Vazio —", 13, Color(0.45, 0.55, 0.68))
-			empty_l.custom_minimum_size = Vector2(0, 36)
-			empty_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			lv.add_child(empty_l)
+			if has_box_sel:
+				var sel_bm: PokemonInstance = box_arr[selected_box_slot]
+				var add_btn := _btn("+ COLOCAR %s AQUI" % sel_bm.nickname.to_upper(), Color(0.14, 0.54, 0.34), Color(0.55, 1.0, 0.72), 13)
+				add_btn.custom_minimum_size = Vector2(0, 38)
+				add_btn.pressed.connect(func(): _withdraw_from_box(selected_box_slot))
+				lv.add_child(add_btn)
+			else:
+				var empty_l := _lbl("— Slot Vazio —", 13, Color(0.45, 0.55, 0.68))
+				empty_l.custom_minimum_size = Vector2(0, 34)
+				empty_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				lv.add_child(empty_l)
 
 	if selected_party_idx >= 0 and selected_party_idx < party.size():
 		var sel_m: PokemonInstance = party[selected_party_idx]
-		var b_dep := _btn("DEPOSITAR %s -> BOX %d" % [sel_m.nickname.to_upper(), current_box + 1], Color(0.16, 0.52, 0.34), Color(0.55, 1.0, 0.72), 14)
+		var b_dep := _btn("DEPOSITAR %s -> BOX %d" % [sel_m.nickname.to_upper(), current_box + 1], Color(0.16, 0.44, 0.68), Color(0.55, 0.88, 1.0), 13)
+		b_dep.custom_minimum_size = Vector2(0, 34)
 		b_dep.pressed.connect(func(): _deposit_from_party(selected_party_idx))
 		lv.add_child(b_dep)
 
-	# RIGHT PANEL: BOX GRID (6x5 = 30 slots)
+	# RIGHT PANEL: BOX NAV + ALWAYS-VISIBLE ACTION BAR + BOX GRID (6x5 = 30 slots)
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_panel.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.13, 0.24, 0.95), Color(0.32, 0.78, 0.98), 8, 2))
@@ -468,7 +483,7 @@ func _render_pokemon_storage() -> void:
 	)
 	nav.add_child(b_prev)
 
-	var box_title := _lbl("BOX %d" % (current_box + 1), 18, Color(0.55, 0.95, 1.0))
+	var box_title := _lbl("BOX %d" % (current_box + 1), 17, Color(0.55, 0.95, 1.0))
 	box_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nav.add_child(box_title)
@@ -481,15 +496,47 @@ func _render_pokemon_storage() -> void:
 	)
 	nav.add_child(b_next)
 
+	# ALWAYS-VISIBLE TOP ACTION BAR (never clipped!)
+	var act := HBoxContainer.new()
+	act.add_theme_constant_override("separation", 8)
+	rv.add_child(act)
+
+	if has_box_sel:
+		var bmon: PokemonInstance = box_arr[selected_box_slot]
+		if party.size() < 6:
+			var b_wd := _btn("<< COLOCAR %s NA PARTY" % bmon.nickname.to_upper(), Color(0.14, 0.56, 0.34), Color(0.55, 1.0, 0.72), 14)
+			b_wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b_wd.custom_minimum_size = Vector2(0, 34)
+			b_wd.pressed.connect(func(): _withdraw_from_box(selected_box_slot))
+			act.add_child(b_wd)
+		else:
+			var sw_lbl := _lbl("Party cheia (6/6): clique em um Pokemon da Party a esquerda para TROCAR com %s!" % bmon.nickname, 13, Color(1.0, 0.92, 0.45))
+			sw_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			act.add_child(sw_lbl)
+
+		var b_rel := _btn("SOLTAR", Color(0.62, 0.16, 0.20), Color(1.0, 0.55, 0.60), 13)
+		b_rel.custom_minimum_size = Vector2(0, 34)
+		b_rel.pressed.connect(func():
+			var name_r: String = bmon.nickname
+			box_arr[selected_box_slot] = null
+			selected_box_slot = -1
+			status_lbl.text = "Adeus, %s! Foi solto na natureza." % name_r
+			state_changed.emit()
+			_render()
+		)
+		act.add_child(b_rel)
+	else:
+		var hint_bar := _lbl("Selecione um Pokemon da Box para colocar na Party, ou da Party para depositar/trocar.", 13, Color(0.75, 0.88, 1.0))
+		act.add_child(hint_bar)
+
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 5)
 	rv.add_child(grid)
 
-	var box_arr: Array = pc_boxes[current_box]
 	for s in range(BOX_CAPACITY):
 		var mon = box_arr[s] if s < box_arr.size() else null
 		var is_sel := (selected_box_slot == s)
@@ -497,7 +544,7 @@ func _render_pokemon_storage() -> void:
 		slot_btn.focus_mode = Control.FOCUS_NONE
 		slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		slot_btn.custom_minimum_size = Vector2(58, 52)
+		slot_btn.custom_minimum_size = Vector2(44, 38)
 		slot_btn.add_theme_stylebox_override("normal", _sb(
 			Color(0.24, 0.46, 0.72) if is_sel else (Color(0.11, 0.22, 0.35) if mon != null else Color(0.07, 0.12, 0.20)),
 			Color(1.0, 0.92, 0.40) if is_sel else Color(0.26, 0.46, 0.68), 6, 2
@@ -511,7 +558,7 @@ func _render_pokemon_storage() -> void:
 			slot_btn.add_child(sv)
 
 			var ic := TextureRect.new()
-			ic.custom_minimum_size = Vector2(34, 34)
+			ic.custom_minimum_size = Vector2(28, 28)
 			ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -521,7 +568,7 @@ func _render_pokemon_storage() -> void:
 				ic.texture = load(sp_p)
 			sv.add_child(ic)
 
-			var lv_l := _lbl("Nv.%d" % mon.level, 11, Color(0.90, 0.96, 1.0))
+			var lv_l := _lbl("Nv.%d" % mon.level, 10, Color(0.90, 0.96, 1.0))
 			lv_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			lv_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			sv.add_child(lv_l)
@@ -529,42 +576,38 @@ func _render_pokemon_storage() -> void:
 		var slot_idx: int = s
 		slot_btn.pressed.connect(func():
 			if box_arr[slot_idx] != null:
-				selected_box_slot = slot_idx
-				selected_party_idx = -1
-				var sm: PokemonInstance = box_arr[slot_idx]
-				status_lbl.text = "Selecionado na Box %d: %s (Nv.%d) — %s" % [current_box + 1, sm.nickname, sm.level, sm.species_id.capitalize()]
-				_render()
+				if selected_party_idx >= 0 and selected_party_idx < party.size():
+					_swap_party_and_box(selected_party_idx, slot_idx)
+				else:
+					selected_box_slot = slot_idx
+					selected_party_idx = -1
+					var sm: PokemonInstance = box_arr[slot_idx]
+					status_lbl.text = "Selecionado na Box %d: %s (Nv.%d) — clique em COLOCAR NA PARTY ou em um Pokemon da Party para trocar!" % [current_box + 1, sm.nickname, sm.level]
+					_render()
 			elif selected_party_idx >= 0 and selected_party_idx < party.size():
 				_deposit_from_party(selected_party_idx, slot_idx)
 		)
 		grid.add_child(slot_btn)
 
-	if selected_box_slot >= 0 and box_arr[selected_box_slot] != null:
-		var bmon: PokemonInstance = box_arr[selected_box_slot]
-		var act := HBoxContainer.new()
-		act.add_theme_constant_override("separation", 10)
-		rv.add_child(act)
 
-		var b_wd := _btn("RETIRAR %s PARA EQUIPE" % bmon.nickname.to_upper(), Color(0.16, 0.52, 0.34), Color(0.55, 1.0, 0.72), 14)
-		b_wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b_wd.pressed.connect(func(): _withdraw_from_box(selected_box_slot))
-		act.add_child(b_wd)
-
-		var b_rel := _btn("SOLTAR", Color(0.62, 0.16, 0.20), Color(1.0, 0.55, 0.60), 14)
-		b_rel.pressed.connect(func():
-			var name_r: String = bmon.nickname
-			box_arr[selected_box_slot] = null
-			selected_box_slot = -1
-			status_lbl.text = "Adeus, %s! Foi solto na natureza." % name_r
-			state_changed.emit()
-			_render()
-		)
-		act.add_child(b_rel)
+func _swap_party_and_box(p_idx: int, slot_idx: int) -> void:
+	var box_arr: Array = pc_boxes[current_box]
+	var p_mon: PokemonInstance = party[p_idx]
+	var b_mon: PokemonInstance = box_arr[slot_idx]
+	if b_mon == null:
+		return
+	party[p_idx] = b_mon
+	box_arr[slot_idx] = p_mon
+	selected_party_idx = -1
+	selected_box_slot = -1
+	status_lbl.text = "%s entrou na sua Party e %s foi para a Box %d!" % [b_mon.nickname, p_mon.nickname, current_box + 1]
+	state_changed.emit()
+	_render()
 
 
 func _deposit_from_party(p_idx: int, preferred_slot: int = -1) -> void:
 	if party.size() <= 1:
-		status_lbl.text = "Voce precisa manter pelo menos 1 Pokemon na sua equipe!"
+		status_lbl.text = "Voce precisa manter pelo menos 1 Pokemon na sua Party!"
 		return
 	var box_arr: Array = pc_boxes[current_box]
 	var target_slot := preferred_slot
@@ -588,7 +631,7 @@ func _deposit_from_party(p_idx: int, preferred_slot: int = -1) -> void:
 
 func _withdraw_from_box(slot_idx: int) -> void:
 	if party.size() >= 6:
-		status_lbl.text = "Sua equipe ja esta cheia (6/6)! Deposite alguem primeiro."
+		status_lbl.text = "Sua Party ja esta cheia (6/6)! Clique em um Pokemon da Party para trocar diretamente."
 		return
 	var box_arr: Array = pc_boxes[current_box]
 	var mon: PokemonInstance = box_arr[slot_idx]
@@ -597,7 +640,7 @@ func _withdraw_from_box(slot_idx: int) -> void:
 	box_arr[slot_idx] = null
 	party.append(mon)
 	selected_box_slot = -1
-	status_lbl.text = "%s entrou na sua equipe!" % mon.nickname
+	status_lbl.text = "%s entrou na sua Party!" % mon.nickname
 	state_changed.emit()
 	_render()
 
