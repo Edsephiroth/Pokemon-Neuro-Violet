@@ -1,7 +1,7 @@
 class_name BattleEngine
 extends RefCounted
 
-const CRIT_DENOMS := [24, 8, 2, 1]
+const CRIT_DENOMS := [16, 8, 2, 1]
 
 const STAGE_KEY_MAP := {
 	"ATK_STAGE": "atk",
@@ -24,6 +24,7 @@ const STAT_LABEL_PT := {
 }
 
 var rng: RandomNumberGenerator
+var last_move_result: Dictionary = {}
 
 
 func _init() -> void:
@@ -156,6 +157,18 @@ func try_inflict_status(target: PokemonInstance, status_name: String) -> Array[S
 
 func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slot: Dictionary) -> Array[String]:
 	var logs: Array[String] = []
+	last_move_result = {
+		"did_attack": false,
+		"used_text": "",
+		"pre_logs": [],
+		"post_logs": [],
+		"did_damage": false,
+		"damage": 0,
+		"is_crit": false,
+		"type_eff": 1.0,
+		"target_hp_before": defender.hp,
+		"target_hp_after": defender.hp,
+	}
 	if attacker.is_fainted():
 		return logs
 
@@ -163,6 +176,7 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 	if attacker.flinched:
 		attacker.flinched = false
 		logs.append("%s recuou e nao conseguiu atacar!" % attacker.nickname)
+		last_move_result["pre_logs"] = logs.duplicate()
 		return logs
 
 	# Sleep check
@@ -170,6 +184,7 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 		attacker.sleep_turns -= 1
 		if attacker.sleep_turns > 0:
 			logs.append("%s esta dormindo profundamente..." % attacker.nickname)
+			last_move_result["pre_logs"] = logs.duplicate()
 			return logs
 		else:
 			attacker.status = ""
@@ -182,12 +197,14 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 			logs.append("%s descongelou!" % attacker.nickname)
 		else:
 			logs.append("%s esta congelado e nao pode se mover!" % attacker.nickname)
+			last_move_result["pre_logs"] = logs.duplicate()
 			return logs
 
 	# Paralysis check
 	if attacker.status == "PARALYZED":
 		if rng.randi_range(1, 100) <= 25:
 			logs.append("%s esta paralisado e nao conseguiu agir!" % attacker.nickname)
+			last_move_result["pre_logs"] = logs.duplicate()
 			return logs
 
 	# Confusion check
@@ -201,7 +218,10 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 				var self_dmg := maxi(1, int(floor((((2.0 * attacker.level / 5.0 + 2.0) * 40.0 * (float(attacker.atk) / float(attacker.def_stat))) / 50.0) + 2.0)))
 				attacker.hp = maxi(0, attacker.hp - self_dmg)
 				logs.append("Ele se feriu na confusao! (-%d HP)" % self_dmg)
+				last_move_result["pre_logs"] = logs.duplicate()
 				return logs
+
+	last_move_result["pre_logs"] = logs.duplicate()
 
 	var m_sym: String = str(move_slot["id"])
 	var mdata: Dictionary = BattleDB.moves.get(m_sym, {})
@@ -218,7 +238,10 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 	var m_acc: int = int(mdata["accuracy"])
 	var m_target: String = str(mdata.get("target", "adjacent_pokemon"))
 
-	logs.append("%s usou %s!" % [attacker.nickname, m_name])
+	var used_txt := "%s usou %s!" % [attacker.nickname, m_name]
+	logs.append(used_txt)
+	last_move_result["did_attack"] = true
+	last_move_result["used_text"] = used_txt
 
 	# Self-targeting status moves (e.g. Harden, Swords Dance, Agility)
 	if m_target == "user" or m_target == "user_or_adjacent_ally":
@@ -284,9 +307,16 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 		logs.append("Nao afetou %s..." % defender.nickname)
 		return logs
 
-	# Critical hit roll (Gen 6+)
-	var crit_stage := clampi(int(mdata.get("crit_rate", 1)) - 1, 0, 3)
+	# Critical hit roll (Gen 4/5: 1/16 base, 1/8 high-crit/Scope Lens/Super Luck, 1/2, 100%)
+	var crit_stage := int(mdata.get("crit_rate", 1)) - 1
+	if attacker.held_item == "scope_lens" or attacker.held_item == "razor_claw":
+		crit_stage += 1
+	if attacker.ability == "super_luck":
+		crit_stage += 1
+	crit_stage = clampi(crit_stage, 0, 3)
 	var is_crit := (rng.randi_range(1, CRIT_DENOMS[crit_stage]) == 1)
+	if defender.ability == "battle_armor" or defender.ability == "shell_armor":
+		is_crit = false
 
 	# Effective Attack & Defense
 	var atk_stage := int(attacker.stages["atk"] if m_cat == "physical" else attacker.stages["spa"])
@@ -360,13 +390,18 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 			sash_triggered = true
 
 	defender.hp = maxi(0, defender.hp - dmg)
+	last_move_result["did_damage"] = true
+	last_move_result["damage"] = dmg
+	last_move_result["is_crit"] = is_crit
+	last_move_result["type_eff"] = type_eff
+	last_move_result["target_hp_after"] = defender.hp
 
 	if is_crit:
-		logs.append("Acerto critico!")
+		logs.append("Um acerto critico!")
 	if type_eff >= 2.0:
-		logs.append("E super efetivo!")
+		logs.append("Foi super efetivo!")
 	elif type_eff < 1.0:
-		logs.append("Nao e muito efetivo...")
+		logs.append("Nao foi muito efetivo...")
 	if sturdy_triggered:
 		logs.append("%s resistiu com a habilidade Sturdy!" % defender.nickname)
 	elif sash_triggered:

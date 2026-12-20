@@ -3,6 +3,7 @@ extends Control
 
 signal closed
 signal state_changed
+signal refresh_events_requested
 
 const NUM_BOXES := 8
 const BOX_CAPACITY := 30
@@ -15,13 +16,19 @@ var party: Array = []
 var bag: Dictionary = {}
 var pc_boxes: Array = []      # Array of 8 Arrays (each holds up to 30 PokemonInstance or null)
 var pc_items: Dictionary = {} # item_sym -> qty
+var world_events: Dictionary = {} # {"outbreak": {...}, "shiny": {...}, "rare": {...}}
 
-var current_mode: String = "home" # "home" | "pokemon" | "items"
+var current_mode: String = "corner_menu" # "corner_menu" | "your_pc_news" | "your_pc_items" | "bill_pokemon"
 var current_box: int = 0
 var selected_party_idx: int = -1
 var selected_box_slot: int = -1
 
-var root_panel: PanelContainer
+# Top-right classic Pokémon PC menu
+var corner_panel: PanelContainer
+
+# Full-screen terminal for Your PC (News/Items) and Bill's PC (Boxes)
+var full_dim: ColorRect
+var full_panel: PanelContainer
 var title_lbl: Label
 var sub_lbl: Label
 var content_box: Control
@@ -77,46 +84,94 @@ func _btn(txt: String, bg: Color, border: Color, sz: int = 16) -> Button:
 
 
 func _build_layout() -> void:
-	var dim := ColorRect.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.07, 0.14, 0.88)
-	add_child(dim)
+	# 1. Classic Top-Right Corner PC Menu!
+	corner_panel = PanelContainer.new()
+	corner_panel.anchor_left = 0.62
+	corner_panel.anchor_right = 0.98
+	corner_panel.anchor_top = 0.05
+	corner_panel.anchor_bottom = 0.56
+	corner_panel.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.12, 0.22, 0.97), Color(0.35, 0.84, 1.0), 12, 3))
+	add_child(corner_panel)
 
-	root_panel = PanelContainer.new()
-	root_panel.anchor_left = 0.03
-	root_panel.anchor_right = 0.97
-	root_panel.anchor_top = 0.04
-	root_panel.anchor_bottom = 0.96
-	root_panel.add_theme_stylebox_override("panel", _sb(Color(0.07, 0.12, 0.22, 0.98), Color(0.28, 0.78, 0.98), 12, 3))
-	add_child(root_panel)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 8)
+	corner_panel.add_child(cv)
 
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	root_panel.add_child(v)
+	var c_head := _lbl("SISTEMA DE PC", 19, Color(0.50, 0.94, 1.0))
+	c_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(c_head)
 
-	# Top Header Bar
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
-	v.add_child(top)
+	var b_your_pc := _btn("Your PC  (Noticias & Itens)", Color(0.14, 0.44, 0.38), Color(0.50, 0.95, 0.78), 16)
+	b_your_pc.custom_minimum_size = Vector2(0, 44)
+	b_your_pc.pressed.connect(func():
+		current_mode = "your_pc_news"
+		_render()
+	)
+	cv.add_child(b_your_pc)
 
-	title_lbl = _lbl("SISTEMA DE PC DE KANTO", 22, Color(0.45, 0.92, 1.0))
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(title_lbl)
-
-	var btn_home := _btn("INICIO", Color(0.16, 0.28, 0.48), Color(0.45, 0.78, 1.0), 15)
-	btn_home.pressed.connect(func():
-		current_mode = "home"
+	var b_bill_pc := _btn("PC de Bill  (Pokemon Boxes)", Color(0.14, 0.38, 0.64), Color(0.50, 0.88, 1.0), 16)
+	b_bill_pc.custom_minimum_size = Vector2(0, 44)
+	b_bill_pc.pressed.connect(func():
+		current_mode = "bill_pokemon"
 		selected_party_idx = -1
 		selected_box_slot = -1
 		_render()
 	)
-	top.add_child(btn_home)
+	cv.add_child(b_bill_pc)
 
-	var btn_close := _btn("DESLIGAR (X)", Color(0.65, 0.16, 0.22), Color(1.0, 0.65, 0.70), 15)
+	var b_items_quick := _btn("Armazenar Itens (PC)", Color(0.20, 0.34, 0.52), Color(0.65, 0.86, 1.0), 15)
+	b_items_quick.custom_minimum_size = Vector2(0, 38)
+	b_items_quick.pressed.connect(func():
+		current_mode = "your_pc_items"
+		_render()
+	)
+	cv.add_child(b_items_quick)
+
+	var b_off := _btn("Desligar PC  [Esc]", Color(0.62, 0.16, 0.22), Color(1.0, 0.62, 0.68), 15)
+	b_off.custom_minimum_size = Vector2(0, 38)
+	b_off.pressed.connect(_close)
+	cv.add_child(b_off)
+
+	# 2. Full-screen Terminal Panel (shown when inside Your PC or Bill's PC)
+	full_dim = ColorRect.new()
+	full_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	full_dim.color = Color(0.03, 0.07, 0.14, 0.88)
+	add_child(full_dim)
+
+	full_panel = PanelContainer.new()
+	full_panel.anchor_left = 0.03
+	full_panel.anchor_right = 0.97
+	full_panel.anchor_top = 0.04
+	full_panel.anchor_bottom = 0.96
+	full_panel.add_theme_stylebox_override("panel", _sb(Color(0.07, 0.12, 0.22, 0.98), Color(0.28, 0.78, 0.98), 12, 3))
+	add_child(full_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	full_panel.add_child(v)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	v.add_child(top)
+
+	title_lbl = _lbl("YOUR PC", 21, Color(0.45, 0.92, 1.0))
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(title_lbl)
+
+	var btn_back := _btn("< MENU PC", Color(0.16, 0.28, 0.48), Color(0.45, 0.78, 1.0), 14)
+	btn_back.pressed.connect(func():
+		current_mode = "corner_menu"
+		selected_party_idx = -1
+		selected_box_slot = -1
+		_render()
+	)
+	top.add_child(btn_back)
+
+	var btn_close := _btn("DESLIGAR", Color(0.65, 0.16, 0.22), Color(1.0, 0.65, 0.70), 14)
 	btn_close.pressed.connect(_close)
 	top.add_child(btn_close)
 
-	sub_lbl = _lbl("Escolha o sistema de armazenamento desejado.", 14, Color(0.80, 0.90, 1.0))
+	sub_lbl = _lbl("", 14, Color(0.80, 0.90, 1.0))
 	v.add_child(sub_lbl)
 
 	content_box = Control.new()
@@ -124,29 +179,34 @@ func _build_layout() -> void:
 	content_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(content_box)
 
-	status_lbl = _lbl("", 15, Color(1.0, 0.92, 0.55))
+	status_lbl = _lbl("", 14, Color(1.0, 0.92, 0.55))
 	v.add_child(status_lbl)
 
 
-func open(p_party: Array, p_bag: Dictionary, p_boxes: Array, p_items: Dictionary) -> void:
+func open(p_party: Array, p_bag: Dictionary, p_boxes: Array, p_items: Dictionary, p_events: Dictionary = {}) -> void:
 	party = p_party
 	bag = p_bag
 	pc_boxes = p_boxes
 	pc_items = p_items
-	current_mode = "home"
+	world_events = p_events
+	current_mode = "corner_menu"
 	selected_party_idx = -1
 	selected_box_slot = -1
-	status_lbl.text = "PC ligado! Conectado ao Sistema de Armazenamento de Kanto."
+	status_lbl.text = ""
 
-	if ResourceLoader.exists("res://assets/audio/pc_open.wav"):
+	if sfx_player != null and ResourceLoader.exists("res://assets/audio/pc_open.wav"):
 		sfx_player.stream = load("res://assets/audio/pc_open.wav")
 		sfx_player.play()
 
-	modulate.a = 0.0
 	visible = true
-	var tw := create_tween()
-	tw.tween_property(self, "modulate:a", 1.0, 0.18)
 	_render()
+
+
+func update_events(p_events: Dictionary) -> void:
+	world_events = p_events
+	if visible and current_mode == "your_pc_news":
+		status_lbl.text = "Boletim atualizado! Novos acontecimentos detectados em Kanto!"
+		_render()
 
 
 func _close() -> void:
@@ -158,8 +218,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
 	if event.is_action_pressed("cancel") or event.is_action_pressed("open_menu"):
-		if current_mode != "home":
-			current_mode = "home"
+		if current_mode != "corner_menu":
+			current_mode = "corner_menu"
 			selected_party_idx = -1
 			selected_box_slot = -1
 			_render()
@@ -174,74 +234,142 @@ func _clear_content() -> void:
 
 
 func _render() -> void:
+	var is_corner := (current_mode == "corner_menu")
+	corner_panel.visible = is_corner
+	full_dim.visible = not is_corner
+	full_panel.visible = not is_corner
+	if is_corner:
+		return
+
 	_clear_content()
-	if current_mode == "home":
-		_render_home()
-	elif current_mode == "pokemon":
-		_render_pokemon_storage()
-	elif current_mode == "items":
+	if current_mode == "your_pc_news":
+		_render_your_pc_news()
+	elif current_mode == "your_pc_items":
 		_render_item_storage()
+	elif current_mode == "bill_pokemon":
+		_render_pokemon_storage()
 
 
-func _count_stored_pokemon() -> int:
-	var n := 0
-	for bx in pc_boxes:
-		for slot in bx:
-			if slot != null:
-				n += 1
-	return n
+# ============================================================
+# YOUR PC — BOLETIM DE ACONTECIMENTOS (OUTBREAKS / SHINYS / RAROS)
+# ============================================================
+func _render_your_pc_news() -> void:
+	title_lbl.text = "YOUR PC — ACONTECIMENTOS EM KANTO"
+	sub_lbl.text = "Acompanhe Mass Outbreaks, avistamentos Shiny e Pokemon raros ativos agora nas rotas!"
 
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.add_theme_constant_override("separation", 10)
+	content_box.add_child(v)
 
-func _count_stored_items() -> int:
-	var n := 0
-	for k in pc_items.keys():
-		n += int(pc_items[k])
-	return n
+	# Tabs bar inside Your PC
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	v.add_child(tabs)
 
+	var t_news := _btn("Boletim: Outbreaks / Shinys / Raros", Color(0.16, 0.52, 0.42), Color(0.65, 1.0, 0.84), 14)
+	tabs.add_child(t_news)
 
-func _render_home() -> void:
-	title_lbl.text = "SISTEMA DE PC DE KANTO"
-	sub_lbl.text = "Selecione um terminal: Armazenamento de Pokemon (Boxes) ou Itens."
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content_box.add_child(center)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 14)
-	col.custom_minimum_size = Vector2(460, 0)
-	center.add_child(col)
-
-	var b_poke := _btn(
-		"PC DE BILL — ARMAZENAMENTO DE POKEMON  (%d guardados)" % _count_stored_pokemon(),
-		Color(0.12, 0.38, 0.62), Color(0.45, 0.88, 1.0), 19
-	)
-	b_poke.custom_minimum_size = Vector2(460, 62)
-	b_poke.pressed.connect(func():
-		current_mode = "pokemon"
-		selected_party_idx = -1
-		selected_box_slot = -1
-		status_lbl.text = "Toque em um Pokemon da Equipe para depositar, ou em um da Box para retirar."
+	var t_items := _btn("Armazenamento de Itens", Color(0.16, 0.28, 0.46), Color(0.55, 0.80, 1.0), 14)
+	t_items.pressed.connect(func():
+		current_mode = "your_pc_items"
 		_render()
 	)
-	col.add_child(b_poke)
+	tabs.add_child(t_items)
 
-	var b_items := _btn(
-		"PC DE RED — ARMAZENAMENTO DE ITENS  (%d itens guardados)" % _count_stored_items(),
-		Color(0.18, 0.44, 0.34), Color(0.50, 0.95, 0.72), 19
-	)
-	b_items.custom_minimum_size = Vector2(460, 62)
-	b_items.pressed.connect(func():
-		current_mode = "items"
-		status_lbl.text = "Deposite itens da sua Bag ou retire itens guardados no PC."
-		_render()
-	)
-	col.add_child(b_items)
+	var spc := Control.new()
+	spc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(spc)
 
-	var b_off := _btn("DESLIGAR O PC", Color(0.45, 0.16, 0.22), Color(0.95, 0.55, 0.60), 18)
-	b_off.custom_minimum_size = Vector2(460, 50)
-	b_off.pressed.connect(_close)
-	col.add_child(b_off)
+	var b_ref := _btn("Atualizar Noticias", Color(0.56, 0.36, 0.14), Color(1.0, 0.84, 0.42), 14)
+	b_ref.pressed.connect(func(): refresh_events_requested.emit())
+	tabs.add_child(b_ref)
+
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sc)
+
+	var cards := VBoxContainer.new()
+	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards.add_theme_constant_override("separation", 10)
+	sc.add_child(cards)
+
+	# 1. MASS OUTBREAK CARD
+	if world_events.has("outbreak"):
+		var ev: Dictionary = world_events["outbreak"]
+		cards.add_child(_build_event_card(
+			"MASS OUTBREAK (SURTO EM MASSA)",
+			str(ev.get("species_id", "eevee")),
+			str(ev.get("zone_name", "Rota 1")),
+			"Um grande surto de %s foi detectado em %s! Assim como nos jogos oficiais, a chance de encontrar este Pokemon na grama alta desta area aumentou em +40%%!" % [str(ev.get("species_name", "Eevee")), str(ev.get("zone_name", "Rota 1"))],
+			Color(0.16, 0.30, 0.54, 0.96),
+			Color(0.42, 0.86, 1.0),
+			false
+		))
+
+	# 2. SHINY SIGHTING CARD
+	if world_events.has("shiny"):
+		var ev: Dictionary = world_events["shiny"]
+		cards.add_child(_build_event_card(
+			"APARICAO SHINY (★ BRILHANTE)",
+			str(ev.get("species_id", "pikachu")),
+			str(ev.get("zone_name", "Floresta de Viridian")),
+			"Treinadores avistaram um %s SHINY (★) em %s! A chance de encontrar este Pokemon na forma Shiny nesta area esta drasticamente aumentada!" % [str(ev.get("species_name", "Pikachu")), str(ev.get("zone_name", "Floresta de Viridian"))],
+			Color(0.38, 0.28, 0.08, 0.96),
+			Color(1.0, 0.88, 0.30),
+			true
+		))
+
+	# 3. RARE POKEMON SIGHTING CARD
+	if world_events.has("rare"):
+		var ev: Dictionary = world_events["rare"]
+		cards.add_child(_build_event_card(
+			"POKEMON RARO NA AREA",
+			str(ev.get("species_id", "dratini")),
+			str(ev.get("zone_name", "Rota 2")),
+			"Um raro %s foi visto vagando por %s! Explore a grama alta desta regiao para ter a chance de encontra-lo e captura-lo!" % [str(ev.get("species_name", "Dratini")), str(ev.get("zone_name", "Rota 2"))],
+			Color(0.28, 0.14, 0.42, 0.96),
+			Color(0.84, 0.54, 1.0),
+			false
+		))
+
+
+func _build_event_card(badge: String, species_id: String, zone_name: String, desc: String, bg: Color, border: Color, is_shiny: bool) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _sb(bg, border, 10, 2))
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	p.add_child(hb)
+
+	var ico := TextureRect.new()
+	ico.custom_minimum_size = Vector2(72, 72)
+	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var sp_data: Dictionary = BattleDB.pokemon.get(species_id, {})
+	var dex_id := int(sp_data.get("id", 25))
+	var folder := "front_shiny" if is_shiny else "front"
+	var sp_path := "res://assets/battle/%s/%04d.png" % [folder, dex_id]
+	if not ResourceLoader.exists(sp_path):
+		sp_path = "res://assets/battle/front/%04d.png" % dex_id
+	if ResourceLoader.exists(sp_path):
+		ico.texture = load(sp_path)
+	hb.add_child(ico)
+
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", 4)
+	hb.add_child(tv)
+
+	var sp_name := str(sp_data.get("name", species_id.capitalize()))
+	var head := _lbl("%s  |  %s  @  %s" % [badge, sp_name.to_upper() + (" ★" if is_shiny else ""), zone_name.to_upper()], 16, border)
+	tv.add_child(head)
+
+	var dl := _lbl(desc, 14, Color(0.95, 0.97, 1.0))
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv.add_child(dl)
+
+	return p
 
 
 # ============================================================
@@ -299,7 +427,7 @@ func _render_pokemon_storage() -> void:
 			info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			rh.add_child(info)
 
-			var idx := i
+			var idx: int = i
 			row_btn.pressed.connect(func():
 				selected_party_idx = idx
 				selected_box_slot = -1
@@ -312,14 +440,13 @@ func _render_pokemon_storage() -> void:
 			empty_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			lv.add_child(empty_l)
 
-	# Action buttons for selected Party Pokémon
 	if selected_party_idx >= 0 and selected_party_idx < party.size():
 		var sel_m: PokemonInstance = party[selected_party_idx]
 		var b_dep := _btn("DEPOSITAR %s -> BOX %d" % [sel_m.nickname.to_upper(), current_box + 1], Color(0.16, 0.52, 0.34), Color(0.55, 1.0, 0.72), 14)
 		b_dep.pressed.connect(func(): _deposit_from_party(selected_party_idx))
 		lv.add_child(b_dep)
 
-	# RIGHT PANEL: BOX GRID (5x6 = 30 slots)
+	# RIGHT PANEL: BOX GRID (6x5 = 30 slots)
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_panel.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.13, 0.24, 0.95), Color(0.32, 0.78, 0.98), 8, 2))
@@ -329,7 +456,6 @@ func _render_pokemon_storage() -> void:
 	rv.add_theme_constant_override("separation", 6)
 	right_panel.add_child(rv)
 
-	# Box navigation bar
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 8)
 	rv.add_child(nav)
@@ -355,7 +481,6 @@ func _render_pokemon_storage() -> void:
 	)
 	nav.add_child(b_next)
 
-	# Grid of 30 slots (6 cols x 5 rows)
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -401,7 +526,7 @@ func _render_pokemon_storage() -> void:
 			lv_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			sv.add_child(lv_l)
 
-		var slot_idx := s
+		var slot_idx: int = s
 		slot_btn.pressed.connect(func():
 			if box_arr[slot_idx] != null:
 				selected_box_slot = slot_idx
@@ -414,7 +539,6 @@ func _render_pokemon_storage() -> void:
 		)
 		grid.add_child(slot_btn)
 
-	# Action bar for selected Box Pokémon
 	if selected_box_slot >= 0 and box_arr[selected_box_slot] != null:
 		var bmon: PokemonInstance = box_arr[selected_box_slot]
 		var act := HBoxContainer.new()
@@ -428,7 +552,7 @@ func _render_pokemon_storage() -> void:
 
 		var b_rel := _btn("SOLTAR", Color(0.62, 0.16, 0.20), Color(1.0, 0.55, 0.60), 14)
 		b_rel.pressed.connect(func():
-			var name_r := bmon.nickname
+			var name_r: String = bmon.nickname
 			box_arr[selected_box_slot] = null
 			selected_box_slot = -1
 			status_lbl.text = "Adeus, %s! Foi solto na natureza." % name_r
@@ -479,20 +603,37 @@ func _withdraw_from_box(slot_idx: int) -> void:
 
 
 # ============================================================
-# ITEM STORAGE (BAG <-> PC ITEMS)
+# YOUR PC — ITEM STORAGE (BAG <-> PC ITEMS)
 # ============================================================
 func _render_item_storage() -> void:
-	title_lbl.text = "PC DE RED — ARMAZENAMENTO DE ITENS"
+	title_lbl.text = "YOUR PC — ARMAZENAMENTO DE ITENS"
 	sub_lbl.text = "Sua Bag a esquerda | Itens no PC a direita. Clique em '1' ou 'Tudo' para mover."
 
-	var hb := HBoxContainer.new()
-	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hb.add_theme_constant_override("separation", 12)
-	content_box.add_child(hb)
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.add_theme_constant_override("separation", 8)
+	content_box.add_child(v)
 
-	# LEFT: BAG ITEMS (Deposit to PC)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	v.add_child(tabs)
+
+	var t_news := _btn("Boletim: Outbreaks / Shinys / Raros", Color(0.16, 0.28, 0.46), Color(0.55, 0.80, 1.0), 14)
+	t_news.pressed.connect(func():
+		current_mode = "your_pc_news"
+		_render()
+	)
+	tabs.add_child(t_news)
+
+	var t_items := _btn("Armazenamento de Itens", Color(0.16, 0.52, 0.42), Color(0.65, 1.0, 0.84), 14)
+	tabs.add_child(t_items)
+
+	var hb := HBoxContainer.new()
+	hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hb.add_theme_constant_override("separation", 12)
+	v.add_child(hb)
+
 	hb.add_child(_build_item_column("SUA BAG (Depositar -> PC)", bag, true))
-	# RIGHT: PC ITEMS (Withdraw to Bag)
 	hb.add_child(_build_item_column("ITENS NO PC (Retirar -> Bag)", pc_items, false))
 
 
@@ -521,7 +662,7 @@ func _build_item_column(header: String, source_dict: Dictionary, is_deposit: boo
 	list.add_theme_constant_override("separation", 4)
 	sc.add_child(list)
 
-	var keys: Array = []
+	var keys: Array[String] = []
 	for k in source_dict.keys():
 		if int(source_dict[k]) > 0:
 			keys.append(str(k))
@@ -531,9 +672,9 @@ func _build_item_column(header: String, source_dict: Dictionary, is_deposit: boo
 		list.add_child(_lbl("Nenhum item aqui.", 14, Color(0.55, 0.65, 0.75)))
 	else:
 		for sym in keys:
-			var qty := int(source_dict[sym])
+			var qty: int = int(source_dict[sym])
 			var idata: Dictionary = BattleDB.items.get(sym, {})
-			var iname := str(idata.get("name", sym))
+			var iname: String = str(idata.get("name", sym))
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 6)
 
@@ -541,7 +682,7 @@ func _build_item_column(header: String, source_dict: Dictionary, is_deposit: boo
 			ico.custom_minimum_size = Vector2(26, 26)
 			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			var icon_name := str(idata.get("icon", ""))
+			var icon_name: String = str(idata.get("icon", ""))
 			if icon_name != "":
 				var ip := "res://assets/battle/icons/%s.png" % icon_name
 				if ResourceLoader.exists(ip):

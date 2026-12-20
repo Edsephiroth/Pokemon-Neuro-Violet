@@ -8,7 +8,7 @@ var current_zone_id: String = "pallet_town"
 
 var map_rect: TextureRect
 var cursor_node: Control
-var cursor_box: Panel
+var arrow_sprite: TextureRect
 var player_pin: ColorRect
 var info_panel: PanelContainer
 var info_title: Label
@@ -99,33 +99,22 @@ func _build_layout() -> void:
 	player_pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(player_pin)
 
-	# Crisp HGSS-style animated Square Reticle + Red/Gold Arrow Selector!
+	# Official Arrow Map Selector (arrow_map.png pointing cleanly at the selected city/route!)
 	cursor_node = Control.new()
-	cursor_node.size = Vector2(32, 32)
+	cursor_node.size = Vector2(36, 44)
 	cursor_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cursor_node)
 
-	cursor_box = Panel.new()
-	cursor_box.size = Vector2(22, 22)
-	cursor_box.position = Vector2(-11, -11)
-	var c_sb := StyleBoxFlat.new()
-	c_sb.bg_color = Color(1.0, 0.92, 0.25, 0.18)
-	c_sb.border_color = Color(1.0, 0.24, 0.26, 1.0)
-	c_sb.set_border_width_all(3)
-	c_sb.set_corner_radius_all(4)
-	cursor_box.add_theme_stylebox_override("panel", c_sb)
-	cursor_node.add_child(cursor_box)
-
-	var arrow_lbl := Label.new()
-	arrow_lbl.text = "v"
-	if ds_font:
-		arrow_lbl.add_theme_font_override("font", ds_font)
-	arrow_lbl.add_theme_font_size_override("font_size", 22)
-	arrow_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.24))
-	arrow_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.08, 0.14))
-	arrow_lbl.add_theme_constant_override("outline_size", 4)
-	arrow_lbl.position = Vector2(-6, -34)
-	cursor_node.add_child(arrow_lbl)
+	arrow_sprite = TextureRect.new()
+	arrow_sprite.size = Vector2(34, 42)
+	arrow_sprite.position = Vector2(-17, -42)
+	arrow_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	arrow_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	arrow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	arrow_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://assets/ui/arrow_map.png"):
+		arrow_sprite.texture = load("res://assets/ui/arrow_map.png")
+	cursor_node.add_child(arrow_sprite)
 
 	# Small clean Top-Left Box showing ONLY the Area Name pointed by the Arrow!
 	info_panel = PanelContainer.new()
@@ -244,9 +233,10 @@ func _process(delta: float) -> void:
 
 func _update_visuals() -> void:
 	var mr := _get_rendered_map_rect()
-	var sc := 1.0 + sin(pulse_t) * 0.12
+	var bob_y := sin(pulse_t) * 4.5
 	cursor_node.position = mr.position + Vector2(cursor_uv.x * mr.size.x, cursor_uv.y * mr.size.y)
-	cursor_box.scale = Vector2(sc, sc)
+	if arrow_sprite != null:
+		arrow_sprite.position = Vector2(-17, -44 + bob_y)
 
 	for pt in KANTO_POINTS:
 		if str(pt["id"]) == current_zone_id:

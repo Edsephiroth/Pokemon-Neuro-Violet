@@ -167,8 +167,6 @@ def build_kanto_west() -> KantoMapBuilder:
     m.paint_flowers(14, ROUTE2_Y + 4, 4, 2, style="white")
     m.paint_flowers(26, ROUTE2_Y + 4, 4, 2, style="tulip")
     m.stamp_prefab("sign_wood",   18, ROUTE2_Y + 3)
-    m.stamp_prefab("lamp_wood_r", 19, ROUTE2_Y + 1)
-    m.stamp_prefab("lamp_wood_l", 24, ROUTE2_Y + 1)
 
     # Viridian City
     m.paint_flowers(6,  VIRIDIAN_Y + 21, 5, 2, style="tulip")
@@ -180,9 +178,6 @@ def build_kanto_west() -> KantoMapBuilder:
     m.stamp_prefab("sign_metal",  25, VIRIDIAN_Y + 29)
     m.stamp_prefab("sign_wood",   25, VIRIDIAN_Y + 10)
     m.stamp_prefab("sign_wood",   17, VIRIDIAN_Y + 16)
-    m.stamp_prefab("lamp_wood_r", 18, VIRIDIAN_Y + 28)
-    m.stamp_prefab("lamp_wood_l", 25, VIRIDIAN_Y + 19)
-    m.stamp_prefab("lamp_wood_r", 18, VIRIDIAN_Y + 11)
 
     # Route 1
     m.paint_flowers(32, ROUTE1_Y + 31, 2, 2, style="tulip")
@@ -205,8 +200,6 @@ def build_kanto_west() -> KantoMapBuilder:
     m.stamp_prefab("sign_wood",   25, PALLET_Y + 10)
     m.stamp_prefab("sign_metal",  20, PALLET_Y + 15)
     m.stamp_prefab("sign_wood",   22, PALLET_Y + 21)
-    m.stamp_prefab("lamp_wood_r", 18, PALLET_Y + 12)
-    m.stamp_prefab("lamp_wood_l", 24, PALLET_Y + 10)
 
     m.apply_borders(margin=1)
 

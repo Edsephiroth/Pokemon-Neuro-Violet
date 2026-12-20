@@ -72,6 +72,7 @@ var party: Array = []
 var bag: Dictionary = {}
 var pc_boxes: Array = []
 var pc_items: Dictionary = {}
+var world_events: Dictionary = {}
 var exp_share_on: bool = true
 var pokedex_seen: Dictionary = {}
 var pokedex_caught: Dictionary = {}
@@ -179,6 +180,48 @@ func _init_starter_team() -> void:
 	pc_items = {
 		"potion": 2,
 		"poke_ball": 5,
+	}
+	_roll_world_events()
+
+
+func _roll_world_events() -> void:
+	var zones_pool := [
+		{"id": "pallet_town",     "name": "Cidade de Pallet"},
+		{"id": "route_1",         "name": "Rota 1"},
+		{"id": "route_2",         "name": "Rota 2"},
+		{"id": "viridian_forest", "name": "Floresta de Viridian"},
+	]
+	var outbreak_pool := ["eevee", "vulpix", "growlithe", "abra", "gastly", "jigglypuff", "ponyta", "scyther", "meowth", "psyduck"]
+	var shiny_pool := ["pikachu", "pidgey", "caterpie", "weedle", "rattata", "oddish", "spearow"]
+	var rare_pool := ["dratini", "snorlax", "lapras", "bulbasaur", "charmander", "squirtle", "aerodactyl", "electabuzz", "magmar"]
+
+	var z1: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+	var z2: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+	var z3: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+
+	var s1: String = outbreak_pool[overworld_rng.randi() % outbreak_pool.size()]
+	var s2: String = shiny_pool[overworld_rng.randi() % shiny_pool.size()]
+	var s3: String = rare_pool[overworld_rng.randi() % rare_pool.size()]
+
+	world_events = {
+		"outbreak": {
+			"species_id": s1,
+			"species_name": str(BattleDB.pokemon.get(s1, {}).get("name", s1.capitalize())),
+			"zone_id": str(z1["id"]),
+			"zone_name": str(z1["name"]),
+		},
+		"shiny": {
+			"species_id": s2,
+			"species_name": str(BattleDB.pokemon.get(s2, {}).get("name", s2.capitalize())),
+			"zone_id": str(z2["id"]),
+			"zone_name": str(z2["name"]),
+		},
+		"rare": {
+			"species_id": s3,
+			"species_name": str(BattleDB.pokemon.get(s3, {}).get("name", s3.capitalize())),
+			"zone_id": str(z3["id"]),
+			"zone_name": str(z3["name"]),
+		},
 	}
 
 
@@ -522,6 +565,10 @@ func _build_ui() -> void:
 	pc_ui.state_changed.connect(func():
 		status_label.text = "Time: %d | Dex: %d | Esc: Menu" % [party.size(), pokedex_caught.size()]
 	)
+	pc_ui.refresh_events_requested.connect(func():
+		_roll_world_events()
+		pc_ui.update_events(world_events)
+	)
 	root_ui.add_child(pc_ui)
 
 	# Summary UI overlay (on top of both Overworld and Battle)
@@ -617,7 +664,7 @@ func _open_pc() -> void:
 	in_pc = true
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
 	touch_pad_root.visible = false
-	pc_ui.open(party, bag, pc_boxes, pc_items)
+	pc_ui.open(party, bag, pc_boxes, pc_items, world_events)
 
 
 func _play_evolution_anim(old_id: int, old_name: String, new_id: int, new_name: String, is_shiny: bool) -> void:
@@ -1330,6 +1377,23 @@ func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> v
 
 
 func _pick_wild_mon() -> PokemonInstance:
+	# Apply live PC World Events (Mass Outbreaks, Shiny Sightings & Rare Pokémon!)
+	if world_events.has("outbreak"):
+		var ob: Dictionary = world_events["outbreak"]
+		if str(ob.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.40:
+			var lv_ob := overworld_rng.randi_range(3, 6)
+			return PokemonInstance.create(str(ob["species_id"]), lv_ob, false, overworld_rng)
+	if world_events.has("shiny"):
+		var sh: Dictionary = world_events["shiny"]
+		if str(sh.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.22:
+			var lv_sh := overworld_rng.randi_range(3, 6)
+			return PokemonInstance.create(str(sh["species_id"]), lv_sh, true, overworld_rng)
+	if world_events.has("rare"):
+		var rr: Dictionary = world_events["rare"]
+		if str(rr.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.16:
+			var lv_rr := overworld_rng.randi_range(4, 7)
+			return PokemonInstance.create(str(rr["species_id"]), lv_rr, false, overworld_rng)
+
 	var pool: Array = map_encounters
 	if pool.is_empty():
 		pool = [{"id": "pidgey", "min_lv": 2, "max_lv": 4, "weight": 50}, {"id": "rattata", "min_lv": 2, "max_lv": 4, "weight": 50}]

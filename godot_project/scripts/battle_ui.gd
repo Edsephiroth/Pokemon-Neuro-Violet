@@ -1141,6 +1141,72 @@ func _pick_enemy_move() -> Dictionary:
 	return usable[engine.rng.randi() % usable.size()]
 
 
+func _show_timed_msg(txt: String, secs: float = 0.72) -> void:
+	msg_panel.visible = true
+	msg_label.text = txt
+	await get_tree().create_timer(secs).timeout
+
+
+func _perform_single_attack(is_player_atk: bool, attacker: PokemonInstance, defender: PokemonInstance, slot: Dictionary, m_sym: String, m_md: Dictionary) -> void:
+	if attacker.is_fainted():
+		return
+	var hp_before_def: int = defender.hp
+	var all_logs: Array[String] = engine.execute_move(attacker, defender, slot)
+	var res: Dictionary = engine.last_move_result
+	var hp_after_def: int = int(res.get("target_hp_after", defender.hp))
+	var did_attack: bool = bool(res.get("did_attack", false))
+	var used_text: String = str(res.get("used_text", ""))
+	var pre_logs: Array = res.get("pre_logs", [])
+
+	# Hold defender's visual HP at pre-hit value until the attack animation lands!
+	defender.hp = hp_before_def
+
+	# Show any pre-attack status messages (woke up, paralyzed, asleep, flinched, confused)
+	for pl in pre_logs:
+		await _show_timed_msg(str(pl), 0.70)
+
+	if not did_attack:
+		defender.hp = hp_after_def
+		_refresh_hud(true)
+		return
+
+	# 1. Show "<Pokemon> usou <Golpe>!" IMMEDIATELY as the attack starts!
+	msg_panel.visible = true
+	msg_label.text = used_text
+	await _play_attack_anim(is_player_atk, m_sym, m_md)
+
+	# 2. The moment the attack lands: drop HP bar smoothly + show damage/crit/effectiveness!
+	defender.hp = hp_after_def
+	_refresh_hud(true)
+
+	var post_logs: Array[String] = []
+	var skipped_pre := pre_logs.size()
+	var seen_used := false
+	for idx in range(all_logs.size()):
+		if idx < skipped_pre:
+			continue
+		var line: String = str(all_logs[idx])
+		if not seen_used and line == used_text:
+			seen_used = true
+			continue
+		post_logs.append(line)
+
+	var did_dmg: bool = bool(res.get("did_damage", false))
+	var dmg: int = int(res.get("damage", 0))
+	var is_crit: bool = bool(res.get("is_crit", false))
+
+	if did_dmg:
+		if is_crit:
+			await _show_timed_msg("Um acerto critico! %s sofreu %d de dano!" % [defender.nickname, dmg], 0.85)
+		else:
+			await _show_timed_msg("%s sofreu %d de dano!" % [defender.nickname, dmg], 0.68)
+
+	for line in post_logs:
+		if line == "Um acerto critico!":
+			continue
+		await _show_timed_msg(line, 0.72)
+
+
 func _execute_turn_fight(move_idx: int) -> void:
 	_clear_menu()
 	current_submenu = "none"
@@ -1161,25 +1227,25 @@ func _execute_turn_fight(move_idx: int) -> void:
 		var es := engine.effective_speed(enemy_mon)
 		p_first = (ps > es) or (ps == es and engine.rng.randi() % 2 == 0)
 
-	var logs: Array[String] = []
 	if p_first:
-		logs.append_array(engine.execute_move(player_mon, enemy_mon, p_slot))
-		await _play_attack_anim(true, p_sym, p_md)
+		await _perform_single_attack(true, player_mon, enemy_mon, p_slot, p_sym, p_md)
 		if not enemy_mon.is_fainted():
-			logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-			await _play_attack_anim(false, e_sym, e_md)
+			await _perform_single_attack(false, enemy_mon, player_mon, e_slot, e_sym, e_md)
 	else:
-		logs.append_array(engine.execute_move(enemy_mon, player_mon, e_slot))
-		await _play_attack_anim(false, e_sym, e_md)
+		await _perform_single_attack(false, enemy_mon, player_mon, e_slot, e_sym, e_md)
 		if not player_mon.is_fainted():
-			logs.append_array(engine.execute_move(player_mon, enemy_mon, p_slot))
-			await _play_attack_anim(true, p_sym, p_md)
+			await _perform_single_attack(true, player_mon, enemy_mon, p_slot, p_sym, p_md)
 
+	var eot_logs: Array[String] = []
 	if not player_mon.is_fainted() and not enemy_mon.is_fainted():
-		logs.append_array(engine.end_of_turn_effects(player_mon))
-		logs.append_array(engine.end_of_turn_effects(enemy_mon))
+		eot_logs.append_array(engine.end_of_turn_effects(player_mon))
+		eot_logs.append_array(engine.end_of_turn_effects(enemy_mon))
+		_refresh_hud(true)
 
-	_queue_messages(logs, func(): _check_post_turn())
+	if eot_logs.is_empty():
+		_check_post_turn()
+	else:
+		_queue_messages(eot_logs, func(): _check_post_turn())
 
 
 func _use_item(item_sym: String) -> void:

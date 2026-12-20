@@ -258,7 +258,7 @@ class KantoMapBuilder:
                         self.set_tile("Tall_grass_2", x, y - 1, self.gid("TECH-Nature.tsx", top_lid))
 
     def paint_flowers(self, x0: int, y0: int, w: int, h: int, style: str = "tulip") -> None:
-        """Paint flower patches onto Plant_A_1 (using real animated swaying flowers for white style)."""
+        """Paint flower patches onto Plant_A_1 using real 4-frame animated swaying flower tiles for ALL styles."""
         for dy in range(h):
             for dx in range(w):
                 x, y = x0 + dx, y0 + dy
@@ -267,8 +267,8 @@ class KantoMapBuilder:
                 if style == "white" or style == "anim_white":
                     self.set_tile("Plant_A_1", x, y, self.gid("TECH-Animations.tsx", 5391))
                 else:
-                    lid = 169 if (dx + dy) % 2 == 0 else 170
-                    self.set_tile("Plant_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
+                    lid = 5404 if (dx + dy) % 2 == 0 else 5399
+                    self.set_tile("Plant_A_1", x, y, self.gid("TECH-Animations.tsx", lid))
 
     def paint_water_rect(
         self,
