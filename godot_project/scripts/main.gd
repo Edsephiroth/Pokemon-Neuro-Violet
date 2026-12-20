@@ -37,7 +37,8 @@ var player_sprite: Sprite2D
 var camera: Camera2D
 
 var npc_nodes: Dictionary = {} # Vector2i -> Dictionary
-var interactable_map: Dictionary = {} # Vector2i -> Array[String]
+var interactable_map: Dictionary = {} # Vector2i -> Dictionary
+var hm_obstacles_map: Dictionary = {} # Vector2i -> Dictionary
 var anim_textures: Array[Texture2D] = []
 var anim_timer: float = 0.0
 var anim_frame_idx: int = 0
@@ -83,7 +84,9 @@ var in_town_map: bool = false
 var in_trainer_card: bool = false
 var in_hm_cutin: bool = false
 var in_pc: bool = false
+var in_fly_picker: bool = false
 var is_healing: bool = false
+var fly_panel: PanelContainer
 var battle_ui: BattleUI
 var summary_ui: SummaryUI
 var menu_ui: OverworldMenuUI
@@ -160,7 +163,10 @@ func _init_starter_team() -> void:
 		"oran_berry": 2,
 		"lucky_egg": 1,
 		"hm01": 1,
+		"hm02": 1,
 		"hm03": 1,
+		"hm04": 1,
+		"hm05": 1,
 		"hm06": 1,
 		"tm24": 1,
 		"exp_share": 1,
@@ -525,6 +531,7 @@ func _build_ui() -> void:
 		if not in_battle:
 			touch_pad_root.visible = true
 	)
+	summary_ui.use_hm_requested.connect(_use_hm_from_menu)
 	root_ui.add_child(summary_ui)
 
 	# Official HM Cut-In animation overlay
@@ -573,7 +580,7 @@ func _build_ui() -> void:
 
 
 func _is_ui_busy() -> bool:
-	return in_battle or dialogue_active or is_warping or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin or in_pc or is_healing
+	return in_battle or dialogue_active or is_warping or in_summary or in_menu or in_pokedex or in_evo or in_town_map or in_trainer_card or in_hm_cutin or in_pc or in_fly_picker or is_healing
 
 
 func _open_overworld_menu(jump_to_bag: bool = false) -> void:
@@ -625,7 +632,7 @@ func _open_summary(idx: int) -> void:
 	in_summary = true
 	if not in_battle:
 		touch_pad_root.visible = false
-	summary_ui.open(party, idx)
+	summary_ui.open(party, idx, not in_battle)
 
 
 func _save_game() -> void:
@@ -760,6 +767,7 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 			entry["node"].queue_free()
 	npc_nodes.clear()
 	interactable_map.clear()
+	hm_obstacles_map.clear()
 	warp_map.clear()
 
 	for wp in map_data.get("warps", []):
@@ -771,8 +779,12 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 			"action": str(inter.get("action", "")),
 		}
 
+	for obs in map_data.get("hm_obstacles", []):
+		hm_obstacles_map[Vector2i(int(obs["x"]), int(obs["y"]))] = obs
+
 	# Toggle dark forest canopy atmosphere inside Viridian Forest!
 	if forest_dark_rect != null:
+		forest_dark_rect.color = Color(0.02, 0.08, 0.05, 0.44)
 		forest_dark_rect.visible = (map_id == "viridian_forest")
 
 	for npc in map_data.get("npcs", []):
@@ -889,6 +901,150 @@ func _try_use_hm(hm_move: String) -> void:
 			player_sprite.modulate = Color(0.65, 0.90, 1.0, 1.0)
 			player_grid = target
 			player_node.position = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
+
+
+func _use_hm_from_menu(mon: PokemonInstance, hm_move: String) -> void:
+	var target: Vector2i = player_grid + DIR_INFO[player_dir]["vec"]
+	var is_interior: bool = (current_map_id == "viridian_pokecenter") or bool(map_data.get("interior", false))
+
+	if hm_move == "fly":
+		if is_interior:
+			_start_dialogue(["Voce so pode usar FLY em areas externas!"])
+			return
+		_open_fly_picker(mon)
+		return
+
+	if hm_move == "flash":
+		if current_map_id == "viridian_forest" and forest_dark_rect != null and forest_dark_rect.color.a > 0.15:
+			in_hm_cutin = true
+			touch_pad_root.visible = false
+			await hm_cutin_ui.play_hm(mon, "FLASH")
+			var fl := create_tween()
+			fl.tween_property(flash_rect, "color:a", 0.85, 0.12)
+			fl.tween_property(flash_rect, "color:a", 0.0, 0.35)
+			forest_dark_rect.color = Color(0.02, 0.08, 0.05, 0.08)
+			await fl.finished
+			in_hm_cutin = false
+			_start_dialogue(["%s iluminou a Floresta de Viridian com FLASH!" % mon.nickname])
+		else:
+			_start_dialogue(["Ja esta claro o suficiente aqui para usar FLASH!"])
+		return
+
+	if hm_move == "surf":
+		if is_surfing:
+			_start_dialogue(["Voce ja esta usando SURF!"])
+			return
+		if target.x >= 0 and target.y >= 0 and target.x < map_w and target.y < map_h:
+			var t_tag := int(systemtags[target.y][target.x])
+			if t_tag == 15 or t_tag == 21:
+				in_hm_cutin = true
+				touch_pad_root.visible = false
+				await hm_cutin_ui.play_hm(mon, "SURF")
+				in_hm_cutin = false
+				touch_pad_root.visible = true
+				is_surfing = true
+				player_sprite.modulate = Color(0.65, 0.90, 1.0, 1.0)
+				player_grid = target
+				player_node.position = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
+				return
+		_start_dialogue(["Voce precisa estar olhando e exatamente na frente da agua para usar SURF!"])
+		return
+
+	# Object-targeted HMs (Cut, Strength, Rock Smash, Waterfall): must face the exact obstacle!
+	if hm_obstacles_map.has(target) and str(hm_obstacles_map[target].get("type", "")) == hm_move:
+		var hm_title := hm_move.to_upper().replace("_", " ")
+		in_hm_cutin = true
+		touch_pad_root.visible = false
+		await hm_cutin_ui.play_hm(mon, hm_title)
+		in_hm_cutin = false
+		hm_obstacles_map.erase(target)
+		if target.y >= 0 and target.y < map_h and target.x >= 0 and target.x < map_w:
+			passages[target.y][target.x] = 0
+		_start_dialogue(["%s usou %s e liberou o caminho!" % [mon.nickname, hm_title]])
+		return
+
+	match hm_move:
+		"cut":
+			_start_dialogue(["Voce precisa estar exatamente de frente para uma arvore cortavel para usar CUT!"])
+		"strength":
+			_start_dialogue(["Voce precisa estar exatamente de frente para uma pedra pesada para usar STRENGTH!"])
+		"rock_smash":
+			_start_dialogue(["Voce precisa estar exatamente de frente para uma rocha quebravel para usar ROCK SMASH!"])
+		"waterfall":
+			_start_dialogue(["Voce precisa estar exatamente de frente para uma cachoeira para usar WATERFALL!"])
+		_:
+			_start_dialogue(["Nao e possivel usar esse HM aqui!"])
+
+
+func _open_fly_picker(mon: PokemonInstance) -> void:
+	if fly_panel != null and is_instance_valid(fly_panel):
+		fly_panel.queue_free()
+	in_fly_picker = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_pad_root.visible = false
+
+	fly_panel = PanelContainer.new()
+	fly_panel.anchor_left = 0.25
+	fly_panel.anchor_right = 0.75
+	fly_panel.anchor_top = 0.22
+	fly_panel.anchor_bottom = 0.78
+	fly_panel.add_theme_stylebox_override("panel", _make_style(Color(0.07, 0.14, 0.26, 0.97), Color(0.45, 0.86, 1.0), 12, 3))
+	root_ui.add_child(fly_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	fly_panel.add_child(v)
+
+	var title := _ds_lbl("VOAR COM %s — ESCOLHA O DESTINO" % mon.nickname.to_upper(), 18, Color(0.55, 0.94, 1.0))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+
+	var dests := [
+		{"name": "Cidade de Pallet",   "map": "kanto_west", "pos": Vector2i(21, 107), "dir": "down"},
+		{"name": "Cidade de Viridian", "map": "kanto_west", "pos": Vector2i(21, 43),  "dir": "down"},
+	]
+	for d in dests:
+		var b := Button.new()
+		b.text = "Voar para " + str(d["name"])
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 44)
+		if ds_font:
+			b.add_theme_font_override("font", ds_font)
+		b.add_theme_font_size_override("font_size", 16)
+		b.add_theme_color_override("font_color", Color(1, 1, 1))
+		b.add_theme_stylebox_override("normal", _make_style(Color(0.14, 0.42, 0.72), Color(0.75, 0.92, 1.0), 8, 2))
+		b.add_theme_stylebox_override("hover", _make_style(Color(0.20, 0.52, 0.86), Color(1, 1, 1), 8, 2))
+		var target_map: String = str(d["map"])
+		var target_pos: Vector2i = d["pos"]
+		var target_dir: String = str(d["dir"])
+		b.pressed.connect(func():
+			fly_panel.queue_free()
+			fly_panel = null
+			in_fly_picker = false
+			in_hm_cutin = true
+			await hm_cutin_ui.play_hm(mon, "FLY")
+			in_hm_cutin = false
+			touch_pad_root.visible = true
+			_warp_to(target_map, target_pos, target_dir)
+		)
+		v.add_child(b)
+
+	var cancel_b := Button.new()
+	cancel_b.text = "Cancelar"
+	cancel_b.focus_mode = Control.FOCUS_NONE
+	cancel_b.custom_minimum_size = Vector2(0, 38)
+	if ds_font:
+		cancel_b.add_theme_font_override("font", ds_font)
+	cancel_b.add_theme_font_size_override("font_size", 15)
+	cancel_b.add_theme_color_override("font_color", Color(1, 1, 1))
+	cancel_b.add_theme_stylebox_override("normal", _make_style(Color(0.58, 0.18, 0.22), Color(1.0, 0.65, 0.70), 8, 2))
+	cancel_b.pressed.connect(func():
+		fly_panel.queue_free()
+		fly_panel = null
+		in_fly_picker = false
+		touch_pad_root.visible = true
+	)
+	v.add_child(cancel_b)
 
 
 func _run_nurse_joy_heal() -> void:

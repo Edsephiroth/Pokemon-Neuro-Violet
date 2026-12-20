@@ -2,10 +2,22 @@ class_name SummaryUI
 extends Control
 
 signal closed
+signal use_hm_requested(mon: PokemonInstance, hm_move: String)
+
+const FIELD_HM_MOVES := {
+	"cut": "CUT",
+	"fly": "FLY",
+	"surf": "SURF",
+	"strength": "STRENGTH",
+	"flash": "FLASH",
+	"rock_smash": "ROCK SMASH",
+	"waterfall": "WATERFALL",
+}
 
 var party: Array = []
 var bag_ref: Dictionary = {}
 var selected_idx: int = 0
+var allow_field_hm: bool = true
 var ds_font: Font
 var cry_player: AudioStreamPlayer
 var bob_t: float = 0.0
@@ -20,6 +32,7 @@ var detail_item: Label
 var detail_stats: Label
 var detail_moves: Label
 var detail_exp: Label
+var hm_bar_box: HBoxContainer
 
 
 func _ready() -> void:
@@ -179,9 +192,14 @@ func _build_layout() -> void:
 	detail_moves.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right_card.add_child(detail_moves)
 
+	hm_bar_box = HBoxContainer.new()
+	hm_bar_box.add_theme_constant_override("separation", 6)
+	right_card.add_child(hm_bar_box)
 
-func open(p_party: Array, start_idx: int = 0) -> void:
+
+func open(p_party: Array, start_idx: int = 0, can_use_hm: bool = true) -> void:
 	party = p_party
+	allow_field_hm = can_use_hm
 	selected_idx = clampi(start_idx, 0, maxi(0, party.size() - 1))
 	visible = true
 	_refresh()
@@ -320,3 +338,35 @@ func _refresh() -> void:
 		var pwr := str(int(md["power"])) if int(md["power"]) > 0 else "--"
 		mlines.append("- %s [%s | Pwr:%s | PP %d/%d]" % [str(md["name"]), str(md["type"]).to_upper(), pwr, int(slot["pp"]), int(slot["max_pp"])])
 	detail_moves.text = "\n".join(mlines)
+
+	# Render clickable Field HM buttons when opened from Overworld Menu!
+	for c in hm_bar_box.get_children():
+		c.queue_free()
+	if allow_field_hm:
+		var known_hms: Array[String] = []
+		for slot in mon.moves:
+			var mid: String = str(slot["id"])
+			if FIELD_HM_MOVES.has(mid) and not known_hms.has(mid):
+				known_hms.append(mid)
+		if not known_hms.is_empty():
+			hm_bar_box.add_child(_lbl("HM:", 13, Color(0.10, 0.34, 0.62)))
+			for hm_id in known_hms:
+				var hm_label: String = str(FIELD_HM_MOVES[hm_id])
+				var hb := Button.new()
+				hb.text = "Usar " + hm_label
+				hb.focus_mode = Control.FOCUS_NONE
+				if ds_font:
+					hb.add_theme_font_override("font", ds_font)
+				hb.add_theme_font_size_override("font_size", 13)
+				hb.add_theme_color_override("font_color", Color(1, 1, 1))
+				hb.add_theme_stylebox_override("normal", _box(Color(0.12, 0.48, 0.82), Color(0.75, 0.92, 1.0), 8, 2))
+				hb.add_theme_stylebox_override("hover", _box(Color(0.18, 0.58, 0.94), Color(1, 1, 1), 8, 2))
+				hb.add_theme_stylebox_override("pressed", _box(Color(0.08, 0.36, 0.66), Color(1, 1, 1), 8, 2))
+				var m_ref: PokemonInstance = mon
+				var hm_ref: String = hm_id
+				hb.pressed.connect(func():
+					visible = false
+					closed.emit()
+					use_hm_requested.emit(m_ref, hm_ref)
+				)
+				hm_bar_box.add_child(hb)
