@@ -552,7 +552,7 @@ func _build_item_column(header: String, source_dict: Dictionary, is_deposit: boo
 			nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(nl)
 
-			var s_key := sym
+			var s_key: String = str(sym)
 			var b1 := _btn("1", Color(0.18, 0.40, 0.62) if is_deposit else Color(0.18, 0.50, 0.36), Color(0.65, 0.88, 1.0), 13)
 			b1.pressed.connect(func(): _transfer_item(s_key, 1, is_deposit))
 			row.add_child(b1)
