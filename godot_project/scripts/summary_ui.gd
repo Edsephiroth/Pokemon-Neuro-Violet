@@ -4,6 +4,7 @@ extends Control
 signal closed
 
 var party: Array = []
+var bag_ref: Dictionary = {}
 var selected_idx: int = 0
 var ds_font: Font
 
@@ -13,6 +14,7 @@ var detail_types: HBoxContainer
 var detail_sprite: TextureRect
 var detail_nature: Label
 var detail_ability: Label
+var detail_item: Label
 var detail_stats: Label
 var detail_moves: Label
 var detail_exp: Label
@@ -141,6 +143,9 @@ func _build_layout() -> void:
 	detail_ability = _lbl("Habilidade: Overgrow", 13, Color(0.16, 0.36, 0.22))
 	left_card.add_child(detail_ability)
 
+	detail_item = _lbl("Item: Nenhum", 12, Color(0.54, 0.28, 0.10))
+	left_card.add_child(detail_item)
+
 	# Right half of card: Stats (IV/EV) + EXP + Moves
 	var right_card := VBoxContainer.new()
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -212,9 +217,10 @@ func _refresh() -> void:
 		iv.add_theme_constant_override("separation", 2)
 		hrow.add_child(iv)
 
-		var sh := " *" if m.shiny else ""
+		var sh := " ★" if m.shiny else ""
+		var gs := (" " + m.get_gender_symbol()) if m.get_gender_symbol() != "" else ""
 		var st := (" [" + m.get_display_status() + "]") if m.get_display_status() != "" else ""
-		iv.add_child(_lbl("%s%s  Nv.%d%s" % [m.nickname, sh, m.level, st], 13, Color(1, 1, 1) if is_sel else Color(0.10, 0.14, 0.20)))
+		iv.add_child(_lbl("%s%s%s  Nv.%d%s" % [m.nickname, gs, sh, m.level, st], 13, Color(1, 1, 1) if is_sel else Color(0.10, 0.14, 0.20)))
 
 		var hp_bar := ProgressBar.new()
 		hp_bar.custom_minimum_size = Vector2(0, 7)
@@ -242,8 +248,9 @@ func _refresh() -> void:
 	if party.is_empty():
 		return
 	var mon: PokemonInstance = party[selected_idx]
-	var sh_txt := " [SHINY]" if mon.shiny else ""
-	detail_title.text = "#%03d %s%s  Nv.%d" % [mon.dex_id, mon.nickname, sh_txt, mon.level]
+	var sh_txt := " ★" if mon.shiny else ""
+	var g_txt := (" " + mon.get_gender_symbol()) if mon.get_gender_symbol() != "" else ""
+	detail_title.text = "#%03d %s%s%s  Nv.%d" % [mon.dex_id, mon.nickname, g_txt, sh_txt, mon.level]
 	detail_sprite.texture = load(mon.get_sprite_path(false))
 
 	for c in detail_types.get_children():
@@ -266,6 +273,11 @@ func _refresh() -> void:
 		bonus_txt = " (Neutra)"
 	detail_nature.text = "Nature: %s%s" % [mon.nature.capitalize(), bonus_txt]
 	detail_ability.text = "Habilidade: %s" % mon.ability.replace("_", " ").capitalize()
+	if mon.held_item != "":
+		var it_name := str(BattleDB.items.get(mon.held_item, {"name": mon.held_item})["name"])
+		detail_item.text = "Item: %s" % it_name
+	else:
+		detail_item.text = "Item: Nenhum"
 
 	detail_stats.text = (
 		"HP:  %3d/%-3d  (IV:%2d EV:%3d)\n" % [mon.hp, mon.max_hp, int(mon.ivs["hp"]), int(mon.evs["hp"])]

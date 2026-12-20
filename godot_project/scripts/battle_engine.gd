@@ -45,10 +45,32 @@ static func acc_stage_mult(stage: int) -> float:
 	return 3.0 / (3.0 - float(s))
 
 
+const TYPE_BOOST_ITEMS := {
+	"charcoal": "fire",
+	"mystic_water": "water",
+	"miracle_seed": "grass",
+	"magnet": "electric",
+	"silk_scarf": "normal",
+	"black_belt": "fighting",
+	"poison_barb": "poison",
+	"soft_sand": "ground",
+	"sharp_beak": "flying",
+	"twisted_spoon": "psychic",
+	"silver_powder": "bug",
+	"hard_stone": "rock",
+	"spell_tag": "ghost",
+	"dragon_fang": "dragon",
+	"black_glasses": "dark",
+	"never_melt_ice": "ice",
+}
+
+
 func effective_speed(mon: PokemonInstance) -> int:
 	var spd := float(mon.spe) * stage_mult(int(mon.stages["spe"]))
 	if mon.status == "PARALYZED":
 		spd *= 0.5
+	if mon.held_item == "choice_scarf":
+		spd *= 1.5
 	return maxi(1, int(floor(spd)))
 
 
@@ -287,6 +309,18 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 	if attacker.ability == "guts" and attacker.status != "" and m_cat == "physical":
 		a_val *= 1.5
 
+	# Held Item stat & power modifiers
+	if attacker.held_item == "choice_band" and m_cat == "physical":
+		a_val *= 1.5
+	elif attacker.held_item == "choice_specs" and m_cat == "special":
+		a_val *= 1.5
+	if defender.held_item == "eviolite" and defender.has_evolutions():
+		d_val *= 1.5
+	elif defender.held_item == "assault_vest" and m_cat == "special":
+		d_val *= 1.5
+	if TYPE_BOOST_ITEMS.has(attacker.held_item) and str(TYPE_BOOST_ITEMS[attacker.held_item]) == m_type:
+		power *= 1.2
+
 	var base_dmg: float = floor(floor(floor(2.0 * float(attacker.level) / 5.0 + 2.0) * power * (a_val / maxf(1.0, d_val))) / 50.0) + 2.0
 	if is_crit:
 		base_dmg *= 1.5
@@ -304,13 +338,24 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 	if m_cat == "physical" and attacker.status == "BURN" and attacker.ability != "guts":
 		base_dmg *= 0.5
 
+	# Life Orb damage boost
+	if attacker.held_item == "life_orb":
+		base_dmg *= 1.3
+
 	var dmg := maxi(1, int(floor(base_dmg)))
 
-	# Sturdy check
+	# Sturdy & Focus Sash check
 	var sturdy_triggered := false
-	if defender.ability == "sturdy" and defender.hp == defender.max_hp and dmg >= defender.hp:
-		dmg = defender.hp - 1
-		sturdy_triggered = true
+	var sash_triggered := false
+	if defender.hp == defender.max_hp and dmg >= defender.hp:
+		if defender.ability == "sturdy":
+			dmg = defender.hp - 1
+			sturdy_triggered = true
+		elif defender.held_item == "focus_sash" and not defender.focus_sash_used:
+			dmg = defender.hp - 1
+			defender.focus_sash_used = true
+			defender.held_item = ""
+			sash_triggered = true
 
 	defender.hp = maxi(0, defender.hp - dmg)
 
@@ -322,6 +367,18 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 		logs.append("Nao e muito efetivo...")
 	if sturdy_triggered:
 		logs.append("%s resistiu com a habilidade Sturdy!" % defender.nickname)
+	elif sash_triggered:
+		logs.append("%s resistiu usando Focus Sash!" % defender.nickname)
+
+	# Life Orb recoil & Shell Bell heal
+	if attacker.held_item == "life_orb" and dmg > 0 and not attacker.is_fainted():
+		var lo_rec := maxi(1, int(floor(float(attacker.max_hp) / 10.0)))
+		attacker.hp = maxi(0, attacker.hp - lo_rec)
+		logs.append("%s perdeu HP por causa do Life Orb!" % attacker.nickname)
+	if attacker.held_item == "shell_bell" and dmg > 0 and not attacker.is_fainted() and attacker.hp < attacker.max_hp:
+		var sb_heal := maxi(1, int(floor(float(dmg) / 8.0)))
+		attacker.hp = mini(attacker.max_hp, attacker.hp + sb_heal)
+		logs.append("%s recuperou um pouco de HP com Shell Bell!" % attacker.nickname)
 
 	# Thaw target if hit by fire move
 	if m_type == "fire" and defender.status == "FROZEN" and not defender.is_fainted():
@@ -352,14 +409,33 @@ func execute_move(attacker: PokemonInstance, defender: PokemonInstance, move_slo
 					if sk != "":
 						logs.append_array(modify_stage(defender, sk, int(st["mod"])))
 
-		# Contact abilities (Static, Flame Body, Poison Point)
+		# Contact abilities & Rocky Helmet
 		if bool(mdata.get("direct", false)) and not attacker.is_fainted():
+			if defender.held_item == "rocky_helmet":
+				var rh_dmg := maxi(1, int(floor(float(attacker.max_hp) / 6.0)))
+				attacker.hp = maxi(0, attacker.hp - rh_dmg)
+				logs.append("%s se feriu no Rocky Helmet de %s!" % [attacker.nickname, defender.nickname])
 			if defender.ability == "static" and rng.randi_range(1, 100) <= 30:
 				logs.append_array(try_inflict_status(attacker, "PARALYZED"))
 			elif defender.ability == "flame_body" and rng.randi_range(1, 100) <= 30:
 				logs.append_array(try_inflict_status(attacker, "BURN"))
 			elif defender.ability == "poison_point" and rng.randi_range(1, 100) <= 30:
 				logs.append_array(try_inflict_status(attacker, "POISONED"))
+
+		# Defender pinch berries (Oran Berry / Sitrus Berry / Lum Berry)
+		if defender.held_item == "oran_berry" and defender.hp > 0 and defender.hp <= int(floor(float(defender.max_hp) / 2.0)):
+			defender.hp = mini(defender.max_hp, defender.hp + 10)
+			defender.held_item = ""
+			logs.append("%s comeu sua Oran Berry e recuperou 10 HP!" % defender.nickname)
+		elif defender.held_item == "sitrus_berry" and defender.hp > 0 and defender.hp <= int(floor(float(defender.max_hp) / 2.0)):
+			var sh := maxi(1, int(floor(float(defender.max_hp) / 4.0)))
+			defender.hp = mini(defender.max_hp, defender.hp + sh)
+			defender.held_item = ""
+			logs.append("%s comeu sua Sitrus Berry e recuperou HP!" % defender.nickname)
+		if defender.held_item == "lum_berry" and defender.status != "":
+			defender.status = ""
+			defender.held_item = ""
+			logs.append("%s comeu sua Lum Berry e curou o status!" % defender.nickname)
 
 	return logs
 
@@ -369,6 +445,18 @@ func end_of_turn_effects(mon: PokemonInstance) -> Array[String]:
 	mon.flinched = false
 	if mon.is_fainted():
 		return logs
+
+	# Leftovers heal
+	if mon.held_item == "leftovers" and mon.hp < mon.max_hp:
+		var lh := maxi(1, int(floor(float(mon.max_hp) / 16.0)))
+		mon.hp = mini(mon.max_hp, mon.hp + lh)
+		logs.append("%s recuperou um pouco de HP com Leftovers!" % mon.nickname)
+
+	# Lum Berry status cure
+	if mon.held_item == "lum_berry" and mon.status != "":
+		mon.status = ""
+		mon.held_item = ""
+		logs.append("%s comeu sua Lum Berry e curou o status!" % mon.nickname)
 
 	# Shed Skin
 	if mon.ability == "shed_skin" and mon.status != "" and rng.randi_range(1, 100) <= 33:

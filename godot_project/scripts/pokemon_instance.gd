@@ -9,9 +9,12 @@ var nickname: String = ""
 var level: int = 5
 var exp: int = 0
 var shiny: bool = false
+var gender: String = "M" # "M", "F", or "" (genderless)
 var nature: String = "hardy"
 var ability: String = "overgrow"
 var types: Array = ["grass", "poison"]
+var held_item: String = ""
+var friendship: int = 70
 
 var ivs: Dictionary = {}
 var evs: Dictionary = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
@@ -33,6 +36,8 @@ var toxic_counter: int = 0
 var confused_turns: int = 0
 var flinched: bool = false
 var flash_fire_boost: bool = false
+var locked_move: String = ""
+var focus_sash_used: bool = false
 var stages: Dictionary = {}
 
 # Array of { "id": String, "pp": int, "max_pp": int }
@@ -55,6 +60,17 @@ static func create(sym: String, lv: int, force_shiny: bool = false, rng: RandomN
 	p.exp = BattleDB.exp_for_level(int(sp["exp_type"]), p.level)
 	p.shiny = force_shiny or (rng.randi_range(1, SHINY_DENOMINATOR) == 1)
 
+	# Roll gender from official PSDK female_rate (-1 = genderless, 0 = male only, 100 = female only)
+	var fr := float(sp.get("female_rate", 50.0))
+	if fr < 0.0:
+		p.gender = ""
+	elif fr <= 0.0:
+		p.gender = "M"
+	elif fr >= 100.0:
+		p.gender = "F"
+	else:
+		p.gender = "F" if (rng.randf() * 100.0) < fr else "M"
+
 	var nat_keys := BattleDB.natures.keys()
 	p.nature = str(nat_keys[rng.randi() % nat_keys.size()])
 
@@ -71,6 +87,28 @@ static func create(sym: String, lv: int, force_shiny: bool = false, rng: RandomN
 	p._init_moves_from_learnset(sp)
 	p.reset_battle_state()
 	return p
+
+
+func get_gender_symbol() -> String:
+	if gender == "M":
+		return "♂"
+	elif gender == "F":
+		return "♀"
+	return ""
+
+
+func get_gender_color() -> Color:
+	if gender == "M":
+		return Color(0.22, 0.56, 0.96)
+	elif gender == "F":
+		return Color(0.94, 0.34, 0.54)
+	return Color(0.5, 0.5, 0.5)
+
+
+func has_evolutions() -> bool:
+	var sp: Dictionary = BattleDB.pokemon.get(species_id, {})
+	var evos: Array = sp.get("evolutions", [])
+	return not evos.is_empty()
 
 
 func _init_moves_from_learnset(sp: Dictionary) -> void:
@@ -98,6 +136,8 @@ func reset_battle_state() -> void:
 	flinched = false
 	toxic_counter = 0
 	flash_fire_boost = false
+	locked_move = ""
+	focus_sash_used = false
 
 
 func recalc_stats(full_heal: bool = false) -> void:
@@ -172,48 +212,154 @@ func add_evs(ev_yield: Dictionary) -> void:
 		total += actual
 
 
+func can_evolve_with_item(item_sym: String) -> String:
+	if held_item == "everstone":
+		return ""
+	var sp: Dictionary = BattleDB.pokemon.get(species_id, {})
+	for evo in sp.get("evolutions", []):
+		var target := str(evo.get("to", ""))
+		if not BattleDB.pokemon.has(target):
+			continue
+		if evo.has("gender") and str(evo["gender"]) != gender:
+			continue
+		# Stone evolution
+		if evo.has("stone") and str(evo["stone"]) == item_sym:
+			return target
+		# Held-item evolution used directly as an evolution item
+		if evo.has("item_hold") and str(evo["item_hold"]) == item_sym:
+			return target
+		# Trade evolution via Linking Cord (when no specific held item required, or holding the required item)
+		if item_sym == "linking_cord" and bool(evo.get("trade", false)):
+			if not evo.has("item_hold") or str(evo["item_hold"]) == held_item:
+				return target
+	return ""
+
+
+func check_level_evolution() -> String:
+	if held_item == "everstone":
+		return ""
+	var sp: Dictionary = BattleDB.pokemon.get(species_id, {})
+	for evo in sp.get("evolutions", []):
+		var target := str(evo.get("to", ""))
+		if not BattleDB.pokemon.has(target):
+			continue
+		if evo.has("stone") or bool(evo.get("trade", false)):
+			continue
+		if evo.has("gender") and str(evo["gender"]) != gender:
+			continue
+		if evo.has("item_hold") and str(evo["item_hold"]) != held_item:
+			continue
+		if evo.has("move") and not _has_move(str(evo["move"])):
+			continue
+		if evo.has("loyalty") and friendship < int(evo["loyalty"]):
+			continue
+		if evo.has("level"):
+			if level >= int(evo["level"]):
+				return target
+		elif evo.has("loyalty") or evo.has("item_hold") or evo.has("move"):
+			# Pure friendship / held-item / move-known evolution on level up
+			return target
+	return ""
+
+
+func evolve_to(target_sym: String) -> String:
+	if not BattleDB.pokemon.has(target_sym):
+		return ""
+	var old_sp: Dictionary = BattleDB.pokemon[species_id]
+	var new_sp: Dictionary = BattleDB.pokemon[target_sym]
+	var old_name := nickname
+	species_id = target_sym
+	dex_id = int(new_sp["id"])
+	if nickname == str(old_sp["name"]):
+		nickname = str(new_sp["name"])
+	types = new_sp["types"].duplicate()
+	var ab_list: Array = new_sp.get("abilities", [])
+	if not ab_list.is_empty() and not ab_list.has(ability):
+		ability = str(ab_list[0])
+	recalc_stats(false)
+	# Learn evolution moves (level 0 or current level)
+	for entry in new_sp.get("learnset", []):
+		var req_lv := int(entry[0])
+		if req_lv == 0 or req_lv == level:
+			var m_sym := str(entry[1])
+			if BattleDB.moves.has(m_sym) and not _has_move(m_sym):
+				var mdata: Dictionary = BattleDB.moves[m_sym]
+				var pp := int(mdata.get("pp", 10))
+				if moves.size() < 4:
+					moves.append({"id": m_sym, "pp": pp, "max_pp": pp})
+	return "O que?! %s evoluiu para %s!" % [old_name, str(new_sp["name"])]
+
+
+func level_up_once() -> Array[String]:
+	var logs: Array[String] = []
+	if level >= 100:
+		return logs
+	var sp: Dictionary = BattleDB.pokemon[species_id]
+	var et := int(sp["exp_type"])
+	level += 1
+	exp = maxi(exp, BattleDB.exp_for_level(et, level))
+	friendship = mini(255, friendship + (10 if held_item == "soothe_bell" else 5))
+	recalc_stats(false)
+	logs.append("%s subiu para o Nv. %d!" % [nickname, level])
+	for entry in sp.get("learnset", []):
+		if int(entry[0]) == level:
+			var m_sym := str(entry[1])
+			if BattleDB.moves.has(m_sym) and not _has_move(m_sym):
+				var mdata: Dictionary = BattleDB.moves[m_sym]
+				var pp := int(mdata.get("pp", 10))
+				if moves.size() < 4:
+					moves.append({"id": m_sym, "pp": pp, "max_pp": pp})
+				else:
+					moves[0] = {"id": m_sym, "pp": pp, "max_pp": pp}
+				logs.append("%s aprendeu %s!" % [nickname, str(mdata["name"])])
+	var evo_target := check_level_evolution()
+	if evo_target != "":
+		var msg := evolve_to(evo_target)
+		if msg != "":
+			logs.append(msg)
+	return logs
+
+
 func gain_exp(amount: int) -> Array[String]:
 	var logs: Array[String] = []
 	if level >= 100 or amount <= 0:
 		return logs
+	var actual := int(floor(float(amount) * 1.5)) if held_item == "lucky_egg" else amount
 	var sp: Dictionary = BattleDB.pokemon[species_id]
 	var et := int(sp["exp_type"])
-	exp += amount
-	logs.append("%s ganhou %d pontos de EXP!" % [nickname, amount])
+	exp += actual
+	logs.append("%s ganhou %d pontos de EXP!" % [nickname, actual])
 
 	while level < 100 and exp >= BattleDB.exp_for_level(et, level + 1):
-		level += 1
-		recalc_stats(false)
-		logs.append("%s subiu para o Nv. %d!" % [nickname, level])
-		# Check new moves at this level
-		for entry in sp.get("learnset", []):
-			if int(entry[0]) == level:
-				var m_sym := str(entry[1])
-				if BattleDB.moves.has(m_sym) and not _has_move(m_sym):
-					var mdata: Dictionary = BattleDB.moves[m_sym]
-					var pp := int(mdata.get("pp", 10))
-					if moves.size() < 4:
-						moves.append({"id": m_sym, "pp": pp, "max_pp": pp})
-					else:
-						moves[0] = {"id": m_sym, "pp": pp, "max_pp": pp}
-					logs.append("%s aprendeu %s!" % [nickname, str(mdata["name"])])
-		# Check level evolution
-		for evo in sp.get("evolutions", []):
-			var req_lv := int(evo.get("level", 999))
-			var target_sym := str(evo.get("to", ""))
-			if level >= req_lv and BattleDB.pokemon.has(target_sym):
-				var old_name := nickname
-				var new_sp: Dictionary = BattleDB.pokemon[target_sym]
-				species_id = target_sym
-				dex_id = int(new_sp["id"])
-				if nickname == str(sp["name"]):
-					nickname = str(new_sp["name"])
-				types = new_sp["types"].duplicate()
-				sp = new_sp
-				recalc_stats(false)
-				logs.append("O que?! %s evoluiu para %s!" % [old_name, str(new_sp["name"])])
-				break
+		var lv_logs := level_up_once()
+		for l in lv_logs:
+			logs.append(l)
+		sp = BattleDB.pokemon[species_id]
+		et = int(sp["exp_type"])
 	return logs
+
+
+func can_learn_tm(move_sym: String) -> bool:
+	if not BattleDB.moves.has(move_sym) or _has_move(move_sym):
+		return false
+	var sp: Dictionary = BattleDB.pokemon.get(species_id, {})
+	var tms: Array = sp.get("tm_moves", [])
+	return tms.has(move_sym)
+
+
+func teach_move(move_sym: String, replace_idx: int = -1) -> String:
+	if not BattleDB.moves.has(move_sym):
+		return ""
+	var mdata: Dictionary = BattleDB.moves[move_sym]
+	var pp := int(mdata.get("pp", 10))
+	var new_m := {"id": move_sym, "pp": pp, "max_pp": pp}
+	if moves.size() < 4:
+		moves.append(new_m)
+		return "%s aprendeu %s!" % [nickname, str(mdata["name"])]
+	var idx := clampi(replace_idx if replace_idx >= 0 else 0, 0, moves.size() - 1)
+	var old_name := str(BattleDB.moves.get(str(moves[idx]["id"]), {"name": "?"})["name"])
+	moves[idx] = new_m
+	return "%s esqueceu %s e aprendeu %s!" % [nickname, old_name, str(mdata["name"])]
 
 
 func _has_move(m_sym: String) -> bool:
@@ -232,3 +378,46 @@ func get_display_status() -> String:
 		"ASLEEP": return "SLP"
 		"FROZEN": return "FRZ"
 		_: return ""
+
+
+func to_dict() -> Dictionary:
+	return {
+		"species_id": species_id,
+		"nickname": nickname,
+		"level": level,
+		"exp": exp,
+		"shiny": shiny,
+		"gender": gender,
+		"nature": nature,
+		"ability": ability,
+		"held_item": held_item,
+		"friendship": friendship,
+		"ivs": ivs.duplicate(),
+		"evs": evs.duplicate(),
+		"hp": hp,
+		"status": status,
+		"moves": moves.duplicate(true),
+	}
+
+
+static func from_dict(d: Dictionary) -> PokemonInstance:
+	BattleDB.ensure_loaded()
+	var sym := str(d.get("species_id", "bulbasaur"))
+	var p := create(sym, int(d.get("level", 5)), bool(d.get("shiny", false)))
+	p.nickname = str(d.get("nickname", p.nickname))
+	p.exp = int(d.get("exp", p.exp))
+	p.gender = str(d.get("gender", p.gender))
+	p.nature = str(d.get("nature", p.nature))
+	p.ability = str(d.get("ability", p.ability))
+	p.held_item = str(d.get("held_item", ""))
+	p.friendship = int(d.get("friendship", 70))
+	if d.has("ivs") and d["ivs"] is Dictionary:
+		p.ivs = d["ivs"].duplicate()
+	if d.has("evs") and d["evs"] is Dictionary:
+		p.evs = d["evs"].duplicate()
+	p.recalc_stats(false)
+	p.hp = clampi(int(d.get("hp", p.max_hp)), 0, p.max_hp)
+	p.status = str(d.get("status", ""))
+	if d.has("moves") and d["moves"] is Array and not d["moves"].is_empty():
+		p.moves = d["moves"].duplicate(true)
+	return p

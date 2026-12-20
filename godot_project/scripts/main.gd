@@ -3,6 +3,7 @@ extends Node2D
 const TILE_SIZE := 32
 const WALK_DURATION := 0.21
 const RUN_DURATION := 0.12
+const BIKE_DURATION := 0.075
 const JUMP_DURATION := 0.34
 const CHAR_SCALE := Vector2(1.35, 1.35)
 const CHAR_OFFSET := Vector2(-5.5, -14.0)
@@ -16,8 +17,10 @@ const DIR_INFO := {
 }
 
 var ds_font: Font
-var current_map_id: String = "pallet_town"
+var current_map_id: String = "kanto_west"
+var current_zone_id: String = "pallet_town"
 var map_data: Dictionary = {}
+var map_zones: Array = []
 var map_w: int = 0
 var map_h: int = 0
 var passages: Array = []
@@ -45,8 +48,9 @@ var bgm_player: AudioStreamPlayer
 var current_bgm_id: String = ""
 var bgm_muted: bool = false
 var btn_audio: Button
+var btn_bike: Button
 
-var player_grid: Vector2i = Vector2i(17, 14)
+var player_grid: Vector2i = Vector2i(21, 98)
 var player_dir: String = "down"
 var is_moving: bool = false
 var is_jumping: bool = false
@@ -57,15 +61,21 @@ var move_t: float = 0.0
 var move_duration: float = WALK_DURATION
 var step_parity: int = 0
 
-# Party, Bag, Battle, Menu & Summary state
+# Party, Bag, Key Items, Pokedex, Battle, Menu & Summary state
 var party: Array = []
 var bag: Dictionary = {}
+var bike_on: bool = false
+var exp_share_on: bool = true
+var pokedex_seen: Dictionary = {}
+var pokedex_caught: Dictionary = {}
 var in_battle: bool = false
 var in_summary: bool = false
 var in_menu: bool = false
+var in_pokedex: bool = false
 var battle_ui: BattleUI
 var summary_ui: SummaryUI
 var menu_ui: OverworldMenuUI
+var pokedex_ui: PokedexUI
 var overworld_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # Dialogue state
@@ -101,7 +111,7 @@ func _ready() -> void:
 	_init_starter_team()
 	_build_world_nodes()
 	_build_ui()
-	load_map("pallet_town")
+	load_map("kanto_west")
 
 
 func _init_starter_team() -> void:
@@ -110,14 +120,37 @@ func _init_starter_team() -> void:
 		PokemonInstance.create("charmander", 5, false, overworld_rng),
 		PokemonInstance.create("squirtle", 5, false, overworld_rng),
 	]
+	for m in party:
+		_register_pokedex(m.dex_id, true)
 	bag = {
 		"poke_ball": 12,
 		"great_ball": 6,
 		"ultra_ball": 3,
 		"master_ball": 1,
 		"potion": 6,
+		"super_potion": 3,
 		"full_heal": 3,
+		"rare_candy": 3,
+		"fire_stone": 1,
+		"water_stone": 1,
+		"thunder_stone": 1,
+		"leaf_stone": 1,
+		"moon_stone": 1,
+		"leftovers": 1,
+		"oran_berry": 2,
+		"lucky_egg": 1,
+		"tm24": 1,
+		"bicycle": 1,
+		"exp_share": 1,
 	}
+
+
+func _register_pokedex(dex_id: int, is_caught: bool) -> void:
+	if dex_id <= 0:
+		return
+	pokedex_seen[dex_id] = true
+	if is_caught:
+		pokedex_caught[dex_id] = true
 
 
 func _build_world_nodes() -> void:
@@ -286,24 +319,41 @@ func _build_ui() -> void:
 	btn_a.pressed.connect(func(): _handle_interact())
 	actions.add_child(btn_a)
 
-	# Quick HUD Buttons (top-right, below status bar): "Menu" + "Bag" + "Som" + "Batalha!"
+	# Quick HUD Buttons (top-right, below status bar): "Menu" + "Bike" + "Som" + "Bag" + "Batalha!"
 	var btn_menu := Button.new()
 	btn_menu.text = "Menu"
 	btn_menu.focus_mode = Control.FOCUS_NONE
 	btn_menu.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	btn_menu.offset_left = -336
-	btn_menu.offset_right = -274
+	btn_menu.offset_left = -402
+	btn_menu.offset_right = -342
 	btn_menu.offset_top = 44
 	btn_menu.offset_bottom = 72
 	if ds_font:
 		btn_menu.add_theme_font_override("font", ds_font)
 	btn_menu.add_theme_font_size_override("font_size", 13)
 	btn_menu.add_theme_stylebox_override("normal", _make_style(Color(0.86, 0.18, 0.28, 0.96), Color(1, 1, 1, 0.9), 6, 2))
+	btn_menu.add_theme_stylebox_override("hover", _make_style(Color(0.94, 0.26, 0.36, 0.98), Color(1, 1, 1, 1.0), 6, 2))
 	btn_menu.pressed.connect(func():
-		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu:
+		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu and not in_pokedex:
 			_open_overworld_menu()
 	)
 	touch_pad_root.add_child(btn_menu)
+
+	btn_bike = Button.new()
+	btn_bike.text = "Bike"
+	btn_bike.focus_mode = Control.FOCUS_NONE
+	btn_bike.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_bike.offset_left = -336
+	btn_bike.offset_right = -274
+	btn_bike.offset_top = 44
+	btn_bike.offset_bottom = 72
+	if ds_font:
+		btn_bike.add_theme_font_override("font", ds_font)
+	btn_bike.add_theme_font_size_override("font_size", 12)
+	btn_bike.add_theme_stylebox_override("normal", _make_style(Color(0.28, 0.36, 0.50, 0.94), Color(0.85, 0.92, 1.0, 0.9), 6, 2))
+	btn_bike.add_theme_stylebox_override("hover", _make_style(Color(0.36, 0.46, 0.62, 0.96), Color(1, 1, 1, 1.0), 6, 2))
+	btn_bike.pressed.connect(_toggle_bike)
+	touch_pad_root.add_child(btn_bike)
 
 	btn_audio = Button.new()
 	btn_audio.text = "Som: ON"
@@ -317,6 +367,7 @@ func _build_ui() -> void:
 		btn_audio.add_theme_font_override("font", ds_font)
 	btn_audio.add_theme_font_size_override("font_size", 12)
 	btn_audio.add_theme_stylebox_override("normal", _make_style(Color(0.20, 0.34, 0.56, 0.94), Color(0.80, 0.90, 1.0, 0.9), 6, 2))
+	btn_audio.add_theme_stylebox_override("hover", _make_style(Color(0.28, 0.44, 0.68, 0.96), Color(1, 1, 1, 1.0), 6, 2))
 	btn_audio.pressed.connect(_toggle_audio)
 	touch_pad_root.add_child(btn_audio)
 
@@ -332,8 +383,9 @@ func _build_ui() -> void:
 		btn_bag.add_theme_font_override("font", ds_font)
 	btn_bag.add_theme_font_size_override("font_size", 13)
 	btn_bag.add_theme_stylebox_override("normal", _make_style(Color(0.90, 0.52, 0.14, 0.95), Color(1.0, 0.96, 0.85, 0.95), 6, 2))
+	btn_bag.add_theme_stylebox_override("hover", _make_style(Color(0.96, 0.60, 0.22, 0.98), Color(1, 1, 1, 1.0), 6, 2))
 	btn_bag.pressed.connect(func():
-		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu:
+		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu and not in_pokedex:
 			_open_overworld_menu(true)
 	)
 	touch_pad_root.add_child(btn_bag)
@@ -350,8 +402,9 @@ func _build_ui() -> void:
 		btn_battle.add_theme_font_override("font", ds_font)
 	btn_battle.add_theme_font_size_override("font_size", 13)
 	btn_battle.add_theme_stylebox_override("normal", _make_style(Color(0.78, 0.22, 0.26, 0.94), Color(1, 0.92, 0.75, 0.9), 6, 2))
+	btn_battle.add_theme_stylebox_override("hover", _make_style(Color(0.88, 0.28, 0.32, 0.98), Color(1, 1, 1, 1.0), 6, 2))
 	btn_battle.pressed.connect(func():
-		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu:
+		if not in_battle and not dialogue_active and not is_warping and not in_summary and not in_menu and not in_pokedex:
 			_trigger_wild_encounter()
 	)
 	touch_pad_root.add_child(btn_battle)
@@ -360,6 +413,7 @@ func _build_ui() -> void:
 	battle_ui = BattleUI.new()
 	battle_ui.battle_finished.connect(_on_battle_finished)
 	battle_ui.open_summary_requested.connect(func(idx: int): _open_summary(idx))
+	battle_ui.pokedex_updated.connect(_register_pokedex)
 	root_ui.add_child(battle_ui)
 
 	# SwSh Overworld Menu overlay (Esc / Start)
@@ -372,9 +426,24 @@ func _build_ui() -> void:
 		in_menu = false
 		_open_summary(0)
 	)
+	menu_ui.open_pokedex_requested.connect(func():
+		in_menu = false
+		_open_pokedex()
+	)
 	menu_ui.save_requested.connect(_save_game)
 	menu_ui.toggle_audio_requested.connect(_toggle_audio)
+	menu_ui.toggle_bike_requested.connect(_toggle_bike)
+	menu_ui.toggle_exp_share_requested.connect(func(): exp_share_on = not exp_share_on)
+	menu_ui.pokedex_updated.connect(_register_pokedex)
 	root_ui.add_child(menu_ui)
+
+	# Official Pokédex UI overlay
+	pokedex_ui = PokedexUI.new()
+	pokedex_ui.closed.connect(func():
+		in_pokedex = false
+		touch_pad_root.visible = true
+	)
+	root_ui.add_child(pokedex_ui)
 
 	# Summary UI overlay (on top of both Overworld and Battle)
 	summary_ui = SummaryUI.new()
@@ -421,9 +490,16 @@ func _open_overworld_menu(jump_to_bag: bool = false) -> void:
 	in_menu = true
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
 	touch_pad_root.visible = false
-	menu_ui.open(party, bag, current_map_id, bgm_muted)
+	menu_ui.open(party, bag, current_zone_id, bgm_muted, bike_on, exp_share_on)
 	if jump_to_bag:
-		menu_ui._open_bag_sub()
+		menu_ui._open_bag_sub("ball")
+
+
+func _open_pokedex() -> void:
+	in_pokedex = true
+	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
+	touch_pad_root.visible = false
+	pokedex_ui.open(pokedex_seen, pokedex_caught)
 
 
 func _open_summary(idx: int) -> void:
@@ -433,13 +509,32 @@ func _open_summary(idx: int) -> void:
 	summary_ui.open(party, idx)
 
 
+func _toggle_bike() -> void:
+	if int(bag.get("bicycle", 0)) <= 0:
+		status_label.text = "Pegue a Bicicleta no Menu DEBUG!"
+		return
+	bike_on = not bike_on
+	if btn_bike != null:
+		btn_bike.text = "Bike:ON" if bike_on else "Bike"
+		btn_bike.add_theme_stylebox_override("normal", _make_style(Color(0.86, 0.24, 0.46, 0.96) if bike_on else Color(0.28, 0.36, 0.50, 0.94), Color(1, 1, 1, 0.95), 6, 2))
+	status_label.text = "Bicicleta ATIVADA! (2x)" if bike_on else "WASD/Setas | C: Bike | Esc: Menu"
+
+
 func _save_game() -> void:
+	var party_arr: Array = []
+	for m in party:
+		party_arr.append(m.to_dict())
 	var save_data := {
 		"map": current_map_id,
+		"zone": current_zone_id,
 		"x": player_grid.x,
 		"y": player_grid.y,
 		"bag": bag,
-		"party_count": party.size(),
+		"bike_on": bike_on,
+		"exp_share_on": exp_share_on,
+		"pokedex_seen": pokedex_seen.keys(),
+		"pokedex_caught": pokedex_caught.keys(),
+		"party": party_arr,
 	}
 	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
 	if f != null:
@@ -525,6 +620,7 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 	passages = map_data["passages"]
 	systemtags = map_data["systemtags"]
 	map_encounters = map_data.get("encounters", [])
+	map_zones = map_data.get("zones", [])
 
 	ground_sprite.texture = load(base + "ground.png")
 	overhead_sprite.texture = load(base + "overhead.png")
@@ -593,7 +689,29 @@ func load_map(map_id: String, override_spawn: Vector2i = Vector2i(-1, -1), overr
 	camera.reset_smoothing()
 
 	banner_label.text = map_data.get("name", map_id)
-	play_bgm(map_id)
+	current_zone_id = ""
+	_update_zone_for_pos(player_grid, false)
+
+
+func _update_zone_for_pos(cell: Vector2i, animate_banner: bool = true) -> void:
+	if map_zones.is_empty():
+		play_bgm(current_map_id)
+		return
+	for z in map_zones:
+		var ymin := int(z.get("y_min", 0))
+		var ymax := int(z.get("y_max", map_h))
+		if cell.y >= ymin and cell.y <= ymax:
+			var zid := str(z.get("id", ""))
+			if zid != current_zone_id:
+				current_zone_id = zid
+				banner_label.text = str(z.get("name", zid))
+				map_encounters = z.get("encounters", map_encounters)
+				play_bgm(str(z.get("bgm", zid)))
+				if animate_banner:
+					banner_panel.position = Vector2(-220, 10)
+					var tw := create_tween()
+					tw.tween_property(banner_panel, "position", Vector2(10, 10), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			return
 
 
 func _set_player_frame(col: int) -> void:
@@ -601,10 +719,14 @@ func _set_player_frame(col: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if in_battle or in_summary or in_menu or is_warping:
+	if in_battle or in_summary or in_menu or in_pokedex or is_warping:
 		return
 	if event.is_action_pressed("open_menu") and not dialogue_active and not is_moving:
 		_open_overworld_menu()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and not dialogue_active:
+		_toggle_bike()
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("interact"):
@@ -612,7 +734,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _handle_interact() -> void:
-	if in_battle or in_summary or in_menu or is_warping:
+	if in_battle or in_summary or in_menu or in_pokedex or is_warping:
 		return
 	if dialogue_active:
 		dialogue_index += 1
@@ -718,7 +840,7 @@ func _process(delta: float) -> void:
 			anim_frame_idx = (anim_frame_idx + 1) % anim_textures.size()
 			anim_tile_sprite.texture = anim_textures[anim_frame_idx]
 
-	if dialogue_active or in_battle or in_summary or in_menu or is_warping:
+	if dialogue_active or in_battle or in_summary or in_menu or in_pokedex or is_warping:
 		return
 
 	if is_moving:
@@ -754,7 +876,7 @@ func _process(delta: float) -> void:
 			_set_player_frame(1)
 		elif _can_move(player_grid, req_dir):
 			var running := Input.is_action_pressed("run") or touch_run
-			move_duration = RUN_DURATION if running else WALK_DURATION
+			move_duration = BIKE_DURATION if bike_on else (RUN_DURATION if running else WALK_DURATION)
 			move_from = player_node.position
 			player_grid += DIR_INFO[req_dir]["vec"]
 			move_to = Vector2(player_grid.x * TILE_SIZE, player_grid.y * TILE_SIZE)
@@ -767,6 +889,7 @@ func _process(delta: float) -> void:
 
 
 func _on_step_finished() -> void:
+	_update_zone_for_pos(player_grid, true)
 	if warp_map.has(player_grid):
 		var wp: Dictionary = warp_map[player_grid]
 		_warp_to(str(wp["to_map"]), Vector2i(int(wp["to_x"]), int(wp["to_y"])), str(wp.get("to_dir", "down")))
@@ -775,11 +898,11 @@ func _on_step_finished() -> void:
 	var tag: int = int(systemtags[player_grid.y][player_grid.x])
 	if tag == 5 or tag == 6:
 		_spawn_grass_rustle(player_grid)
-		status_label.text = "Grama Alta! Pokemon selvagens!"
+		status_label.text = "Grama Alta! Pokemon selvagens de Kanto!"
 		if overworld_rng.randf() < 0.22:
 			_trigger_wild_encounter()
 	else:
-		status_label.text = "WASD/Setas | Z: A | Esc: Menu"
+		status_label.text = "Bicicleta ON (2x)" if bike_on else "WASD/Setas | C: Bike | Esc: Menu"
 
 
 func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> void:
@@ -803,7 +926,7 @@ func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> v
 func _pick_wild_mon() -> PokemonInstance:
 	var pool: Array = map_encounters
 	if pool.is_empty():
-		pool = [{"id": "pidgey", "min_lv": 2, "max_lv": 4, "weight": 50}, {"id": "sentret", "min_lv": 2, "max_lv": 4, "weight": 50}]
+		pool = [{"id": "pidgey", "min_lv": 2, "max_lv": 4, "weight": 50}, {"id": "rattata", "min_lv": 2, "max_lv": 4, "weight": 50}]
 	var total_w := 0
 	for e in pool:
 		total_w += int(e["weight"])
@@ -844,7 +967,7 @@ func _trigger_wild_encounter() -> void:
 	await shut.finished
 
 	var wild_mon := _pick_wild_mon()
-	battle_ui.start_wild_battle(party, bag, wild_mon)
+	battle_ui.start_wild_battle(party, bag, wild_mon, exp_share_on)
 
 	var open_sh := create_tween().set_parallel(true)
 	open_sh.tween_property(shutter_top, "anchor_bottom", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -858,5 +981,5 @@ func _on_battle_finished(_result: String) -> void:
 	touch_pad_root.visible = true
 	banner_panel.visible = true
 	status_panel.visible = true
-	status_label.text = "Time: %d | Esc: Menu" % party.size()
-	play_bgm(current_map_id)
+	status_label.text = "Time: %d | Dex: %d | Esc: Menu" % [party.size(), pokedex_caught.size()]
+	play_bgm(current_zone_id if current_zone_id != "" else "pallet_town")

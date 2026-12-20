@@ -20,6 +20,7 @@ def export_tmx_to_godot(
     warps: Optional[List[Dict[str, Any]]] = None,
     npcs: Optional[List[Dict[str, Any]]] = None,
     encounters: Optional[List[Dict[str, Any]]] = None,
+    zones: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
     """
     Bakes a TMX map into:
@@ -170,6 +171,7 @@ def export_tmx_to_godot(
         "npcs": npcs or [],
         "warps": warps or [],
         "encounters": encounters or [],
+        "zones": zones or [],
     }
     with open(data_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))

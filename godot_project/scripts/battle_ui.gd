@@ -3,14 +3,17 @@ extends Control
 
 signal battle_finished(result: String)
 signal open_summary_requested(party_idx: int)
+signal pokedex_updated(dex_id: int, is_caught: bool)
 
 var engine: BattleEngine
 var ds_font: Font
+var cry_player: AudioStreamPlayer
 var anim_manifest: Dictionary = {}
 var anim_tex_cache: Dictionary = {}
 
 var party: Array = []
 var bag: Dictionary = {}
+var exp_share_on: bool = false
 var player_mon: PokemonInstance
 var enemy_mon: PokemonInstance
 var is_wild: bool = true
@@ -36,12 +39,14 @@ var anim_fx_sprite: TextureRect
 # Sword & Shield HUD plates
 var enemy_card: PanelContainer
 var enemy_name_lbl: Label
+var enemy_gender_lbl: Label
 var enemy_status_pill: PanelContainer
 var enemy_status_lbl: Label
 var enemy_hp_bar: ProgressBar
 
 var player_card: PanelContainer
 var player_name_lbl: Label
+var player_gender_lbl: Label
 var player_status_pill: PanelContainer
 var player_status_lbl: Label
 var player_hp_bar: ProgressBar
@@ -177,10 +182,14 @@ func _build_layout() -> void:
 	enemy_card.add_child(ev)
 
 	var e_top := HBoxContainer.new()
+	e_top.add_theme_constant_override("separation", 4)
 	ev.add_child(e_top)
 	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 15, Color(0.10, 0.12, 0.16))
 	enemy_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e_top.add_child(enemy_name_lbl)
+
+	enemy_gender_lbl = _ds_label("", 15, Color(0.22, 0.56, 0.96))
+	e_top.add_child(enemy_gender_lbl)
 
 	enemy_status_pill = PanelContainer.new()
 	enemy_status_pill.visible = false
@@ -212,10 +221,18 @@ func _build_layout() -> void:
 	player_card.add_child(pv)
 
 	var p_top := HBoxContainer.new()
+	p_top.add_theme_constant_override("separation", 4)
 	pv.add_child(p_top)
 	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 15, Color(0.10, 0.12, 0.16))
 	player_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_top.add_child(player_name_lbl)
+
+	player_gender_lbl = _ds_label("", 15, Color(0.22, 0.56, 0.96))
+	p_top.add_child(player_gender_lbl)
+
+	cry_player = AudioStreamPlayer.new()
+	cry_player.volume_db = -4.0
+	add_child(cry_player)
 
 	player_status_pill = PanelContainer.new()
 	player_status_pill.visible = false
@@ -365,12 +382,14 @@ func _apply_cursor_styles() -> void:
 		fn.call(i == cursor_idx)
 
 
-func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInstance) -> void:
+func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInstance, p_exp_share: bool = false) -> void:
 	party = p_party
 	bag = p_bag
+	exp_share_on = p_exp_share
 	enemy_mon = wild_mon
 	is_wild = true
 	enemy_mon.reset_battle_state()
+	pokedex_updated.emit(enemy_mon.dex_id, false)
 
 	player_mon = _first_healthy_party_mon()
 	if player_mon == null:
@@ -387,6 +406,11 @@ func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInsta
 	ball_sprite.visible = false
 	anim_fx_sprite.visible = false
 	_refresh_hud(false)
+
+	var cry := BattleDB.get_cry_stream(enemy_mon.dex_id)
+	if cry != null and cry_player != null:
+		cry_player.stream = cry
+		cry_player.play()
 
 	if enemy_mon.shiny:
 		_play_shiny_sparkles(enemy_sprite)
@@ -414,13 +438,19 @@ func _refresh_hud(animate_bars: bool = true) -> void:
 	enemy_sprite.texture = load(enemy_mon.get_sprite_path(false))
 	player_sprite.texture = load(player_mon.get_sprite_path(true))
 
-	var e_shiny := " *" if enemy_mon.shiny else ""
+	var e_shiny := " ★" if enemy_mon.shiny else ""
 	enemy_name_lbl.text = "%s%s   Nv.%d" % [enemy_mon.nickname, e_shiny, enemy_mon.level]
+	enemy_gender_lbl.text = enemy_mon.get_gender_symbol()
+	enemy_gender_lbl.visible = (enemy_gender_lbl.text != "")
+	enemy_gender_lbl.add_theme_color_override("font_color", enemy_mon.get_gender_color())
 	_update_status_pill(enemy_status_pill, enemy_status_lbl, enemy_mon.get_display_status())
 	_update_hp_bar(enemy_hp_bar, enemy_mon.hp, enemy_mon.max_hp, animate_bars)
 
-	var p_shiny := " *" if player_mon.shiny else ""
+	var p_shiny := " ★" if player_mon.shiny else ""
 	player_name_lbl.text = "%s%s   Nv.%d" % [player_mon.nickname, p_shiny, player_mon.level]
+	player_gender_lbl.text = player_mon.get_gender_symbol()
+	player_gender_lbl.visible = (player_gender_lbl.text != "")
+	player_gender_lbl.add_theme_color_override("font_color", player_mon.get_gender_color())
 	_update_status_pill(player_status_pill, player_status_lbl, player_mon.get_display_status())
 	_update_hp_bar(player_hp_bar, player_mon.hp, player_mon.max_hp, animate_bars)
 	player_hp_lbl.text = "%d/%d" % [player_mon.hp, player_mon.max_hp]
@@ -797,14 +827,20 @@ func _show_menu(kind: String) -> void:
 			_add_swsh_pill(str(md["name"]) + eff_tag, tcol, func(): _execute_turn_fight(idx), int(slot["pp"]) <= 0, pp_str)
 		_add_swsh_pill("Voltar", Color(0.45, 0.52, 0.62), func(): _show_menu("main"))
 	elif kind == "bag":
-		for item_sym in ["poke_ball", "great_ball", "ultra_ball", "master_ball", "potion", "full_heal"]:
+		var battle_syms: Array = [
+			"poke_ball", "great_ball", "ultra_ball", "master_ball", "premier_ball", "quick_ball", "dusk_ball", "net_ball", "timer_ball", "luxury_ball",
+			"potion", "super_potion", "hyper_potion", "max_potion", "full_restore", "full_heal", "antidote", "paralyze_heal", "burn_heal", "ice_heal", "awakening"
+		]
+		var shown := 0
+		for item_sym in battle_syms:
 			var qty := int(bag.get(item_sym, 0))
-			if qty <= 0:
+			if qty <= 0 or shown >= 6:
 				continue
 			var it: Dictionary = BattleDB.items.get(item_sym, {"name": item_sym})
-			var col := Color(0.86, 0.22, 0.28) if "ball" in str(item_sym) else Color(0.18, 0.68, 0.48)
+			var col := Color(0.86, 0.22, 0.28) if str(it.get("category", "")) == "ball" else Color(0.18, 0.68, 0.48)
 			var sym_copy: String = str(item_sym)
 			_add_swsh_pill(str(it["name"]), col, func(): _use_item(sym_copy), false, "x%d" % qty)
+			shown += 1
 		_add_swsh_pill("Voltar", Color(0.45, 0.52, 0.62), func(): _show_menu("main"))
 	elif kind == "party":
 		# Sword & Shield Cyan Party Screen with Pokemon Sprite + White Pill + Green HP Bar (HUD_SS_3.jpg)
@@ -981,13 +1017,15 @@ func _use_item(item_sym: String) -> void:
 	current_submenu = "none"
 	var logs: Array[String] = []
 
-	if "ball" in item_sym:
+	var it_data: Dictionary = BattleDB.items.get(item_sym, {"name": item_sym, "category": "medicine"})
+	if str(it_data.get("category", "")) == "ball" or "ball" in item_sym:
 		var res := engine.attempt_catch(enemy_mon, item_sym)
 		msg_panel.visible = true
 		msg_label.text = "Voce lancou uma %s!" % str(res["ball_name"])
 		await _play_pokeball_anim(item_sym, int(res["shakes"]), bool(res["caught"]))
 		if bool(res["caught"]):
-			logs.append("Capturou! %s foi adicionado ao seu time!" % enemy_mon.nickname)
+			pokedex_updated.emit(enemy_mon.dex_id, true)
+			logs.append("Capturou! %s foi registrado na Pokedex!" % enemy_mon.nickname)
 			if party.size() < 6:
 				party.append(enemy_mon)
 			else:
@@ -996,20 +1034,27 @@ func _use_item(item_sym: String) -> void:
 			return
 		else:
 			logs.append("Ah! %s escapou da Pokebola!" % enemy_mon.nickname)
-	elif item_sym == "potion":
-		var heal := mini(20, player_mon.max_hp - player_mon.hp)
-		player_mon.hp += heal
+	else:
+		var it_name := str(it_data.get("name", item_sym))
+		var hp_cnt := int(it_data.get("hp_count", 0))
 		msg_panel.visible = true
-		msg_label.text = "Usou Potion em %s!" % player_mon.nickname
+		msg_label.text = "Usou %s em %s!" % [it_name, player_mon.nickname]
 		await _play_heal_anim()
-		logs.append("%s recuperou %d HP!" % [player_mon.nickname, heal])
-	elif item_sym == "full_heal":
-		player_mon.status = ""
-		player_mon.confused_turns = 0
-		msg_panel.visible = true
-		msg_label.text = "Usou Full Heal em %s!" % player_mon.nickname
-		await _play_heal_anim()
-		logs.append("%s foi curado!" % player_mon.nickname)
+		if item_sym == "full_restore" or item_sym == "max_potion":
+			var heal := player_mon.max_hp - player_mon.hp
+			player_mon.hp = player_mon.max_hp
+			if item_sym == "full_restore":
+				player_mon.status = ""
+				player_mon.confused_turns = 0
+			logs.append("%s recuperou %d HP!" % [player_mon.nickname, heal])
+		elif hp_cnt > 0:
+			var heal := mini(hp_cnt, player_mon.max_hp - player_mon.hp)
+			player_mon.hp += heal
+			logs.append("%s recuperou %d HP!" % [player_mon.nickname, heal])
+		else:
+			player_mon.status = ""
+			player_mon.confused_turns = 0
+			logs.append("%s foi curado!" % player_mon.nickname)
 
 	if not enemy_mon.is_fainted():
 		var e_slot := _pick_enemy_move()
@@ -1064,11 +1109,28 @@ func _check_post_turn() -> void:
 		var tw := create_tween()
 		tw.tween_property(enemy_sprite, "modulate:a", 0.0, 0.28)
 		var logs: Array[String] = ["%s inimigo desmaiou!" % enemy_mon.nickname]
+		var sp: Dictionary = BattleDB.pokemon[enemy_mon.species_id]
+		var exp_gain := engine.calc_exp_reward(enemy_mon, not is_wild)
 		if not player_mon.is_fainted():
-			var sp: Dictionary = BattleDB.pokemon[enemy_mon.species_id]
+			var prev_id := player_mon.dex_id
 			player_mon.add_evs(sp.get("evs", {}))
-			var exp_gain := engine.calc_exp_reward(enemy_mon, not is_wild)
 			logs.append_array(player_mon.gain_exp(exp_gain))
+			if player_mon.dex_id != prev_id:
+				pokedex_updated.emit(player_mon.dex_id, true)
+		if exp_share_on:
+			var share_exp := maxi(1, int(floor(float(exp_gain) * 0.5)))
+			var shared_any := false
+			for m in party:
+				if m == player_mon or m.is_fainted():
+					continue
+				if not shared_any:
+					logs.append("Exp. Share distribuiu EXP para o resto do time!")
+					shared_any = true
+				var p_id: int = m.dex_id
+				m.add_evs(sp.get("evs", {}))
+				logs.append_array(m.gain_exp(share_exp))
+				if m.dex_id != p_id:
+					pokedex_updated.emit(m.dex_id, true)
 		_queue_messages(logs, func(): _end_battle("win"))
 		return
 
