@@ -13,35 +13,35 @@ var player_pin: ColorRect
 var info_panel: PanelContainer
 var info_title: Label
 
-# Normalized cursor position (0..1) inside the Kanto map image
-var cursor_uv: Vector2 = Vector2(0.20, 0.71)
+# Normalized cursor position (0..1) inside the PKMK Kanto map image
+var cursor_uv: Vector2 = Vector2(0.21, 0.77)
 var pulse_t: float = 0.0
 
-# Exact normalized (u, v) coordinates on Kanto map.jpg (NO wild Pokémon descriptions!)
+# Exact normalized (u, v) coordinates on PKMK map.jpeg (480x320)
 const KANTO_POINTS := [
-	{"id": "pallet_town",     "name": "Cidade de Pallet",     "u": 0.20, "v": 0.71},
-	{"id": "route_1",         "name": "Rota 1",               "u": 0.20, "v": 0.61},
-	{"id": "viridian_city",   "name": "Cidade de Viridian",   "u": 0.20, "v": 0.51},
-	{"id": "route_22",        "name": "Rota 22",              "u": 0.14, "v": 0.51},
-	{"id": "route_23",        "name": "Rota 23",              "u": 0.10, "v": 0.34},
-	{"id": "indigo_plateau",  "name": "Planalto Indigo",      "u": 0.10, "v": 0.18},
-	{"id": "route_2",         "name": "Rota 2",               "u": 0.20, "v": 0.43},
-	{"id": "viridian_forest", "name": "Floresta de Viridian", "u": 0.20, "v": 0.37},
-	{"id": "pewter_city",     "name": "Cidade de Pewter",     "u": 0.20, "v": 0.23},
-	{"id": "route_3",         "name": "Rota 3",               "u": 0.31, "v": 0.23},
-	{"id": "mt_moon",         "name": "Monte Lua",            "u": 0.45, "v": 0.16},
-	{"id": "route_4",         "name": "Rota 4",               "u": 0.57, "v": 0.16},
-	{"id": "cerulean_city",   "name": "Cidade de Cerulean",   "u": 0.70, "v": 0.16},
-	{"id": "route_24_25",     "name": "Rotas 24 e 25",        "u": 0.74, "v": 0.05},
-	{"id": "saffron_city",    "name": "Cidade de Saffron",    "u": 0.70, "v": 0.36},
-	{"id": "celadon_city",    "name": "Cidade de Celadon",    "u": 0.55, "v": 0.36},
-	{"id": "vermilion_city",  "name": "Cidade de Vermilion",  "u": 0.70, "v": 0.57},
-	{"id": "rock_tunnel",     "name": "Tunel de Pedra",       "u": 0.90, "v": 0.20},
-	{"id": "lavender_town",   "name": "Vila de Lavender",     "u": 0.90, "v": 0.36},
-	{"id": "fuchsia_city",    "name": "Cidade de Fuchsia",    "u": 0.60, "v": 0.79},
-	{"id": "cycling_road",    "name": "Rota 17",              "u": 0.35, "v": 0.57},
-	{"id": "seafoam_islands", "name": "Ilhas Seafoam",        "u": 0.40, "v": 0.91},
-	{"id": "cinnabar_island", "name": "Ilha Cinnabar",        "u": 0.20, "v": 0.91},
+	{"id": "pallet_town",     "name": "Cidade de Pallet",     "u": 0.21,  "v": 0.77},
+	{"id": "route_1",         "name": "Rota 1",               "u": 0.21,  "v": 0.69},
+	{"id": "viridian_city",   "name": "Cidade de Viridian",   "u": 0.21,  "v": 0.60},
+	{"id": "route_22",        "name": "Rota 22",              "u": 0.16,  "v": 0.60},
+	{"id": "route_23",        "name": "Rota 23",              "u": 0.135, "v": 0.45},
+	{"id": "indigo_plateau",  "name": "Planalto Indigo",      "u": 0.135, "v": 0.31},
+	{"id": "route_2",         "name": "Rota 2",               "u": 0.21,  "v": 0.52},
+	{"id": "viridian_forest", "name": "Floresta de Viridian", "u": 0.21,  "v": 0.44},
+	{"id": "pewter_city",     "name": "Cidade de Pewter",     "u": 0.21,  "v": 0.37},
+	{"id": "route_3",         "name": "Rota 3",               "u": 0.31,  "v": 0.37},
+	{"id": "mt_moon",         "name": "Monte Lua",            "u": 0.415, "v": 0.315},
+	{"id": "route_4",         "name": "Rota 4",               "u": 0.50,  "v": 0.315},
+	{"id": "cerulean_city",   "name": "Cidade de Cerulean",   "u": 0.59,  "v": 0.315},
+	{"id": "route_24_25",     "name": "Rotas 24 e 25",        "u": 0.63,  "v": 0.21},
+	{"id": "saffron_city",    "name": "Cidade de Saffron",    "u": 0.59,  "v": 0.49},
+	{"id": "celadon_city",    "name": "Cidade de Celadon",    "u": 0.48,  "v": 0.49},
+	{"id": "vermilion_city",  "name": "Cidade de Vermilion",  "u": 0.59,  "v": 0.66},
+	{"id": "rock_tunnel",     "name": "Tunel de Pedra",       "u": 0.75,  "v": 0.315},
+	{"id": "lavender_town",   "name": "Vila de Lavender",     "u": 0.745, "v": 0.49},
+	{"id": "fuchsia_city",    "name": "Cidade de Fuchsia",    "u": 0.52,  "v": 0.835},
+	{"id": "cycling_road",    "name": "Rota 17",              "u": 0.325, "v": 0.66},
+	{"id": "seafoam_islands", "name": "Ilhas Seafoam",        "u": 0.35,  "v": 0.945},
+	{"id": "cinnabar_island", "name": "Ilha Cinnabar",        "u": 0.205, "v": 0.945},
 ]
 
 
@@ -99,15 +99,15 @@ func _build_layout() -> void:
 	player_pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(player_pin)
 
-	# Official Arrow Map Selector (arrow_map.png pointing cleanly at the selected city/route!)
+	# Official Arrow Map Selector (compact 18x22 arrow_map.png pointing cleanly at the city/route!)
 	cursor_node = Control.new()
-	cursor_node.size = Vector2(36, 44)
+	cursor_node.size = Vector2(20, 24)
 	cursor_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cursor_node)
 
 	arrow_sprite = TextureRect.new()
-	arrow_sprite.size = Vector2(34, 42)
-	arrow_sprite.position = Vector2(-17, -42)
+	arrow_sprite.size = Vector2(18, 22)
+	arrow_sprite.position = Vector2(-9, -22)
 	arrow_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	arrow_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	arrow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -233,10 +233,10 @@ func _process(delta: float) -> void:
 
 func _update_visuals() -> void:
 	var mr := _get_rendered_map_rect()
-	var bob_y := sin(pulse_t) * 4.5
+	var bob_y := sin(pulse_t) * 2.5
 	cursor_node.position = mr.position + Vector2(cursor_uv.x * mr.size.x, cursor_uv.y * mr.size.y)
 	if arrow_sprite != null:
-		arrow_sprite.position = Vector2(-17, -44 + bob_y)
+		arrow_sprite.position = Vector2(-9, -23 + bob_y)
 
 	for pt in KANTO_POINTS:
 		if str(pt["id"]) == current_zone_id:
