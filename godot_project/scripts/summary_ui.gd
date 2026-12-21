@@ -237,64 +237,120 @@ func _refresh() -> void:
 	for i in range(party.size()):
 		var m: PokemonInstance = party[i]
 		var is_sel := (i == selected_idx)
-		var card := PanelContainer.new()
+		var card := Control.new()
+		card.custom_minimum_size = Vector2(0, 86)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
+
+		# Official PSDK Party Slot Graphic (131x56 proportional regions)
+		var slot_bg := TextureRect.new()
+		slot_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var slot_tex_path := "res://assets/ui/psdk/party_slot_sel.png" if is_sel else "res://assets/ui/psdk/party_slot_normal.png"
 		if ResourceLoader.exists(slot_tex_path):
-			var psb := StyleBoxTexture.new()
-			psb.texture = load(slot_tex_path)
-			if is_sel:
-				psb.modulate_color = Color(1.0, 0.95, 0.68)
-			psb.content_margin_left = 14
-			psb.content_margin_right = 14
-			psb.content_margin_top = 10
-			psb.content_margin_bottom = 10
-			card.add_theme_stylebox_override("panel", psb)
-		else:
-			card.add_theme_stylebox_override("panel", _box(Color(0.08, 0.12, 0.18, 0.96) if is_sel else Color(0.98, 0.99, 1.0, 0.98), Color(1, 1, 1) if is_sel else Color(0.12, 0.72, 0.92), 18, 3 if is_sel else 2))
+			slot_bg.texture = load(slot_tex_path)
+		if is_sel:
+			slot_bg.modulate = Color(1.0, 0.96, 0.72)
+		slot_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		slot_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slot_bg.stretch_mode = TextureRect.STRETCH_SCALE
+		slot_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(slot_bg)
 
-		var hrow := HBoxContainer.new()
-		hrow.add_theme_constant_override("separation", 16)
-		card.add_child(hrow)
-
+		# 1. Mini Pokémon Sprite centered inside the top-left white square cutout
 		var icon := TextureRect.new()
+		icon.anchor_left = 0.025
+		icon.anchor_top = 0.04
+		icon.anchor_right = 0.23
+		icon.anchor_bottom = 0.56
 		icon.texture = load(m.get_sprite_path(false))
-		icon.custom_minimum_size = Vector2(36, 36)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		hrow.add_child(icon)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(icon)
 
-		var iv := VBoxContainer.new()
-		iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		iv.add_theme_constant_override("separation", 2)
-		hrow.add_child(iv)
-
+		# 2. Name + Gender + Shiny + Status inside the top dark slate band
 		var sh := " ★" if m.shiny else ""
 		var gs := (" " + m.get_gender_symbol()) if m.get_gender_symbol() != "" else ""
 		var st := (" [" + m.get_display_status() + "]") if m.get_display_status() != "" else ""
-		var nl := _lbl("%s%s%s  Nv.%d%s" % [m.nickname, gs, sh, m.level, st], 13, Color(1, 1, 1))
-		nl.add_theme_color_override("font_outline_color", Color(0.06, 0.10, 0.18))
+		var nl := _lbl("%s%s%s%s" % [m.nickname, gs, sh, st], 14, Color(1, 1, 1))
+		nl.anchor_left = 0.275
+		nl.anchor_top = 0.13
+		nl.anchor_right = 0.94
+		nl.anchor_bottom = 0.42
+		nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nl.add_theme_color_override("font_outline_color", Color(0.06, 0.09, 0.16))
 		nl.add_theme_constant_override("outline_size", 3)
-		iv.add_child(nl)
+		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(nl)
 
+		# 3. HP Bar placed directly inside the official dark HP trough next to the PV/HP label
 		var hp_bar := ProgressBar.new()
-		hp_bar.custom_minimum_size = Vector2(0, 7)
+		hp_bar.anchor_left = 0.375
+		hp_bar.anchor_top = 0.468
+		hp_bar.anchor_right = 0.785
+		hp_bar.anchor_bottom = 0.562
 		hp_bar.max_value = maxf(1.0, float(m.max_hp))
 		hp_bar.value = float(m.hp)
 		hp_bar.show_percentage = false
+		hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var hp_bg := StyleBoxFlat.new()
+		hp_bg.bg_color = Color(0.18, 0.20, 0.24, 0.95)
+		hp_bg.set_corner_radius_all(2)
+		hp_bar.add_theme_stylebox_override("background", hp_bg)
 		var ratio := float(m.hp) / maxf(1.0, float(m.max_hp))
-		var hcol := Color(0.16, 0.86, 0.30) if ratio > 0.5 else (Color(0.96, 0.78, 0.14) if ratio > 0.2 else Color(0.92, 0.22, 0.22))
+		var hcol := Color(0.16, 0.88, 0.32) if ratio > 0.5 else (Color(0.96, 0.78, 0.14) if ratio > 0.2 else Color(0.94, 0.22, 0.22))
 		var hfill := StyleBoxFlat.new()
 		hfill.bg_color = hcol
 		hfill.set_corner_radius_all(2)
 		hp_bar.add_theme_stylebox_override("fill", hfill)
-		iv.add_child(hp_bar)
+		card.add_child(hp_bar)
 
-		var hl := _lbl("%d/%d HP" % [m.hp, m.max_hp], 11, Color(0.96, 0.98, 1.0))
-		hl.add_theme_color_override("font_outline_color", Color(0.06, 0.10, 0.18))
+		# Compact HP digits to the right of the HP bar
+		var hl := _lbl("%d/%d" % [m.hp, m.max_hp], 11, Color(0.96, 0.98, 1.0))
+		hl.anchor_left = 0.795
+		hl.anchor_top = 0.41
+		hl.anchor_right = 0.955
+		hl.anchor_bottom = 0.60
+		hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		hl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		hl.add_theme_color_override("font_outline_color", Color(0.06, 0.09, 0.16))
 		hl.add_theme_constant_override("outline_size", 2)
-		iv.add_child(hl)
+		hl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(hl)
+
+		# 4. Level number next to the yellow "N." badge on the bottom-left
+		var lv_l := _lbl("%d" % m.level, 14, Color(1.0, 0.96, 0.70))
+		lv_l.anchor_left = 0.165
+		lv_l.anchor_top = 0.62
+		lv_l.anchor_right = 0.295
+		lv_l.anchor_bottom = 0.87
+		lv_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lv_l.add_theme_color_override("font_outline_color", Color(0.06, 0.09, 0.16))
+		lv_l.add_theme_constant_override("outline_size", 3)
+		lv_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(lv_l)
+
+		# 5. EXP Progress Bar (NO number!) inside the bottom blue strip
+		var exp_bar := ProgressBar.new()
+		exp_bar.anchor_left = 0.31
+		exp_bar.anchor_top = 0.705
+		exp_bar.anchor_right = 0.935
+		exp_bar.anchor_bottom = 0.805
+		exp_bar.max_value = 100.0
+		exp_bar.value = clampf(m.get_exp_progress() * 100.0, 0.0, 100.0)
+		exp_bar.show_percentage = false
+		exp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var exp_bg := StyleBoxFlat.new()
+		exp_bg.bg_color = Color(0.10, 0.20, 0.34, 0.90)
+		exp_bg.border_color = Color(0.75, 0.90, 1.0, 0.85)
+		exp_bg.set_border_width_all(1)
+		exp_bg.set_corner_radius_all(3)
+		exp_bar.add_theme_stylebox_override("background", exp_bg)
+		var exp_fill := StyleBoxFlat.new()
+		exp_fill.bg_color = Color(0.28, 0.86, 1.0)
+		exp_fill.set_corner_radius_all(2)
+		exp_bar.add_theme_stylebox_override("fill", exp_fill)
+		card.add_child(exp_bar)
 
 		var idx := i
 		card.gui_input.connect(func(ev_in: InputEvent):

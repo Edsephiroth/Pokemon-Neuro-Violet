@@ -182,15 +182,15 @@ func _build_layout() -> void:
 	arena.add_child(enemy_shadow)
 
 	var player_ground := TextureRect.new()
-	player_ground.anchor_left = -0.06
-	player_ground.anchor_top = 0.62
-	player_ground.anchor_right = 0.56
+	player_ground.anchor_left = -0.02
+	player_ground.anchor_top = 0.56
+	player_ground.anchor_right = 0.48
 	player_ground.anchor_bottom = 0.84
 	player_ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	player_ground.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	player_ground.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	if ResourceLoader.exists("res://assets/ui/psdk/ground_1_back.png"):
-		player_ground.texture = load("res://assets/ui/psdk/ground_1_back.png")
+	if ResourceLoader.exists("res://assets/ui/psdk/ground_1.png"):
+		player_ground.texture = load("res://assets/ui/psdk/ground_1.png")
 	arena.add_child(player_ground)
 
 	# Large Enemy Pokemon Sprite (raised cleanly onto the upper-right Battle Ground)

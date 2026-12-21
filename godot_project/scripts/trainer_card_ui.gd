@@ -4,7 +4,6 @@ extends Control
 signal closed
 
 var ds_font: Font
-var card_panel: PanelContainer
 var photo_rect: TextureRect
 var name_lbl: Label
 var money_lbl: Label
@@ -23,7 +22,7 @@ func _ready() -> void:
 	visible = false
 
 
-func _box(bg: Color, border: Color, rad: int = 10, bw: int = 2, px: int = 12, py: int = 8) -> StyleBoxFlat:
+func _box(bg: Color, border: Color, rad: int = 8, bw: int = 2, px: int = 10, py: int = 4) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -36,51 +35,57 @@ func _box(bg: Color, border: Color, rad: int = 10, bw: int = 2, px: int = 12, py
 	return sb
 
 
-func _lbl(txt: String, sz: int, col: Color) -> Label:
+func _lbl(txt: String, sz: int, col: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
 	l.text = txt
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if ds_font:
 		l.add_theme_font_override("font", ds_font)
 	l.add_theme_font_size_override("font_size", sz)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0.04, 0.07, 0.14))
+	l.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.14))
 	l.add_theme_constant_override("outline_size", 3)
 	return l
 
 
 func _build_layout() -> void:
+	# Clean white backing so transparent areas of official tcard_bg.png render crisp light-white
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.06, 0.14, 0.26, 0.96)
+	bg.color = Color(0.95, 0.96, 0.98, 1.0)
 	add_child(bg)
 
-	card_panel = PanelContainer.new()
-	card_panel.anchor_left = 0.06
-	card_panel.anchor_top = 0.07
-	card_panel.anchor_right = 0.94
-	card_panel.anchor_bottom = 0.93
-	card_panel.add_theme_stylebox_override("panel", _box(Color(0.09, 0.15, 0.27, 0.99), Color(0.94, 0.78, 0.28), 14, 3, 20, 16))
-	add_child(card_panel)
+	# Official PSDK Trainer Card Interface (graphics/interface/tcard/background.png)
+	var card_tex := TextureRect.new()
+	card_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if ResourceLoader.exists("res://assets/ui/psdk/tcard_bg.png"):
+		card_tex.texture = load("res://assets/ui/psdk/tcard_bg.png")
+	card_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	card_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	card_tex.stretch_mode = TextureRect.STRETCH_SCALE
+	add_child(card_tex)
 
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	card_panel.add_child(v)
-
-	# Header
-	var head := HBoxContainer.new()
-	v.add_child(head)
-	var title := _lbl("CARTAO DE TREINADOR — KANTO", 22, Color(1.0, 0.92, 0.45))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
+	# Top grey header bar (y: 0.00..0.085): Title + Back button
+	var title := _lbl("CARTAO DE TREINADOR — KANTO", 20, Color(1.0, 0.94, 0.55))
+	title.anchor_left = 0.03
+	title.anchor_top = 0.00
+	title.anchor_right = 0.72
+	title.anchor_bottom = 0.082
+	add_child(title)
 
 	var close_btn := Button.new()
-	close_btn.text = "Fechar [Esc]"
+	close_btn.text = "< Voltar [Esc]"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.anchor_left = 0.80
+	close_btn.anchor_top = 0.01
+	close_btn.anchor_right = 0.98
+	close_btn.anchor_bottom = 0.075
 	if ds_font:
 		close_btn.add_theme_font_override("font", ds_font)
-	close_btn.add_theme_font_size_override("font_size", 15)
-	var nb := _box(Color(0.14, 0.18, 0.26), Color(1, 1, 1), 8, 2, 12, 4)
-	var hb := _box(Color(0.84, 0.18, 0.28), Color(1, 1, 1), 8, 2, 12, 4)
+	close_btn.add_theme_font_size_override("font_size", 14)
+	var nb := _box(Color(0.16, 0.20, 0.28), Color(1, 1, 1), 8, 2, 8, 2)
+	var hb := _box(Color(0.84, 0.18, 0.28), Color(1, 1, 1), 8, 2, 8, 2)
 	close_btn.add_theme_stylebox_override("normal", nb)
 	close_btn.add_theme_stylebox_override("hover", hb)
 	close_btn.add_theme_stylebox_override("pressed", hb)
@@ -89,59 +94,69 @@ func _build_layout() -> void:
 		visible = false
 		closed.emit()
 	)
-	head.add_child(close_btn)
+	add_child(close_btn)
 
-	v.add_child(HSeparator.new())
+	# Left 2x4 Grid of 8 Official Badge Squares (x: 0.04..0.298, y: 0.12..0.865)
+	badges_grid = GridContainer.new()
+	badges_grid.columns = 2
+	badges_grid.anchor_left = 0.040
+	badges_grid.anchor_top = 0.120
+	badges_grid.anchor_right = 0.298
+	badges_grid.anchor_bottom = 0.865
+	badges_grid.add_theme_constant_override("h_separation", 22)
+	badges_grid.add_theme_constant_override("v_separation", 18)
+	add_child(badges_grid)
 
-	# Middle row: Trainer info (left) + Red Photo (right)
-	var mid := HBoxContainer.new()
-	mid.add_theme_constant_override("separation", 16)
-	v.add_child(mid)
+	# Right Top Pill (x: 0.665..0.970, y: 0.105..0.182): Trainer Name + ID
+	name_lbl = _lbl("Red  |  ID 00151", 17, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER)
+	name_lbl.anchor_left = 0.665
+	name_lbl.anchor_top = 0.105
+	name_lbl.anchor_right = 0.970
+	name_lbl.anchor_bottom = 0.182
+	add_child(name_lbl)
 
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 8)
-	mid.add_child(info)
-
-	name_lbl = _lbl("Treinador: Red   |   ID Nº 00151", 20, Color(0.98, 0.99, 1.0))
-	info.add_child(name_lbl)
-
-	money_lbl = _lbl("Dinheiro: $ 3.000", 18, Color(0.45, 0.98, 0.65))
-	info.add_child(money_lbl)
-
-	dex_lbl = _lbl("Pokedex: 3 Capturados  |  3 Vistos", 18, Color(0.55, 0.88, 1.0))
-	info.add_child(dex_lbl)
-
-	date_lbl = _lbl("Inicio da Aventura: --/--/----", 17, Color(0.90, 0.94, 1.0))
-	info.add_child(date_lbl)
-
-	var photo_frame := PanelContainer.new()
-	photo_frame.add_theme_stylebox_override("panel", _box(Color(0.88, 0.92, 0.98), Color(0.22, 0.36, 0.58), 10, 2, 8, 8))
-	mid.add_child(photo_frame)
-
+	# Right Large Square (x: 0.692..0.946, y: 0.202..0.512): Red Photo
 	photo_rect = TextureRect.new()
-	photo_rect.custom_minimum_size = Vector2(124, 124)
+	photo_rect.anchor_left = 0.695
+	photo_rect.anchor_top = 0.208
+	photo_rect.anchor_right = 0.943
+	photo_rect.anchor_bottom = 0.506
 	photo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	photo_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if ResourceLoader.exists("res://assets/ui/red_tcard.png"):
 		photo_rect.texture = load("res://assets/ui/red_tcard.png")
-	photo_frame.add_child(photo_rect)
+	add_child(photo_rect)
 
-	v.add_child(HSeparator.new())
+	# Right Pill Below Photo (x: 0.665..0.970, y: 0.530..0.606): Money
+	money_lbl = _lbl("Dinheiro: $ 3000", 17, Color(0.50, 1.0, 0.68), HORIZONTAL_ALIGNMENT_CENTER)
+	money_lbl.anchor_left = 0.665
+	money_lbl.anchor_top = 0.530
+	money_lbl.anchor_right = 0.970
+	money_lbl.anchor_bottom = 0.606
+	add_child(money_lbl)
 
-	v.add_child(_lbl("INSIGNIAS DE KANTO (0/8):", 17, Color(1.0, 0.94, 0.62)))
+	# Bottom-Right Long Bar #1 (x: 0.375..0.968, y: 0.646..0.722): Pokédex Stats
+	dex_lbl = _lbl("Pokedex: 3 Capturados   |   3 Vistos", 18, Color(0.62, 0.92, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	dex_lbl.anchor_left = 0.375
+	dex_lbl.anchor_top = 0.646
+	dex_lbl.anchor_right = 0.968
+	dex_lbl.anchor_bottom = 0.722
+	add_child(dex_lbl)
 
-	badges_grid = GridContainer.new()
-	badges_grid.columns = 8
-	badges_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	badges_grid.add_theme_constant_override("h_separation", 8)
-	v.add_child(badges_grid)
+	# Bottom-Right Long Bar #2 (x: 0.375..0.968, y: 0.788..0.864): Adventure Start Date
+	date_lbl = _lbl("Aventura iniciada em: --/--/----", 17, Color(0.98, 0.99, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	date_lbl.anchor_left = 0.375
+	date_lbl.anchor_top = 0.788
+	date_lbl.anchor_right = 0.968
+	date_lbl.anchor_bottom = 0.864
+	add_child(date_lbl)
 
 
 func open(trainer_name: String, money: int, start_date: String, seen_count: int, caught_count: int, badges_earned: Array) -> void:
-	name_lbl.text = "Treinador: %s   |   ID Nº 00151" % trainer_name
+	name_lbl.text = "%s  |  ID 00151" % trainer_name
 	money_lbl.text = "Dinheiro: $ %d" % money
-	dex_lbl.text = "Pokedex: %d Capturados  |  %d Vistos" % [caught_count, seen_count]
+	dex_lbl.text = "Pokedex: %d Capturados   |   %d Vistos" % [caught_count, seen_count]
 	date_lbl.text = "Aventura iniciada em: %s" % start_date
 
 	for c in badges_grid.get_children():
@@ -151,16 +166,15 @@ func open(trainer_name: String, money: int, start_date: String, seen_count: int,
 	for i in range(8):
 		var slot := VBoxContainer.new()
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		slot.alignment = BoxContainer.ALIGNMENT_CENTER
+		slot.add_theme_constant_override("separation", 2)
 		badges_grid.add_child(slot)
 
 		var earned: bool = i < badges_earned.size() and bool(badges_earned[i])
-		var badge_box := PanelContainer.new()
-		badge_box.add_theme_stylebox_override("panel", _box(Color(0.98, 0.94, 0.78) if earned else Color(0.86, 0.88, 0.92), Color(0.85, 0.65, 0.16) if earned else Color(0.65, 0.70, 0.78), 8, 2, 4, 4))
-		slot.add_child(badge_box)
-
 		var ic := TextureRect.new()
-		ic.custom_minimum_size = Vector2(36, 36)
+		ic.custom_minimum_size = Vector2(34, 34)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		if sheet != null:
@@ -170,11 +184,10 @@ func open(trainer_name: String, money: int, start_date: String, seen_count: int,
 			at.atlas = sheet
 			at.region = Rect2((i % 2) * bw, int(i / 2) * bh, bw, bh)
 			ic.texture = at
-		ic.modulate = Color(1, 1, 1, 1) if earned else Color(0.25, 0.28, 0.34, 0.35)
-		badge_box.add_child(ic)
+		ic.modulate = Color(1, 1, 1, 1) if earned else Color(0.85, 0.88, 0.94, 0.35)
+		slot.add_child(ic)
 
-		var bl := _lbl(BADGE_NAMES[i], 12, Color(0.96, 0.98, 1.0))
-		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var bl := _lbl(BADGE_NAMES[i], 11, Color(0.98, 0.99, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 		slot.add_child(bl)
 
 	visible = true

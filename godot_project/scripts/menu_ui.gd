@@ -33,6 +33,7 @@ var cursor_idx: int = 0
 var grid_buttons: Array = []
 
 var main_grid_root: Control
+var sub_dim: ColorRect
 var sub_panel: PanelContainer
 var sub_title_lbl: Label
 var sub_tabs_bar: HBoxContainer
@@ -208,17 +209,28 @@ func _build_layout() -> void:
 	)
 	frow.add_child(close_btn)
 
-	# Subscreen Panel (Bag / Options / Debug — Official PSDK bag_win_info.png)
+	# Darkened backdrop behind the Bag / Subscreen (dims the menu behind it)
+	sub_dim = ColorRect.new()
+	sub_dim.anchor_left = 0.0
+	sub_dim.anchor_top = 0.0
+	sub_dim.anchor_right = 1.0
+	sub_dim.anchor_bottom = 0.91
+	sub_dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	sub_dim.visible = false
+	sub_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(sub_dim)
+
+	# Subscreen Panel (Bag / Options / Debug — docked flush to the LEFT wall!)
 	sub_panel = PanelContainer.new()
-	sub_panel.anchor_left = 0.05
+	sub_panel.anchor_left = 0.0
 	sub_panel.anchor_top = 0.04
-	sub_panel.anchor_right = 0.95
+	sub_panel.anchor_right = 0.84
 	sub_panel.anchor_bottom = 0.90
 	sub_panel.visible = false
 	if ResourceLoader.exists("res://assets/ui/psdk/bag_win_info.png"):
 		var bsb := StyleBoxTexture.new()
 		bsb.texture = load("res://assets/ui/psdk/bag_win_info.png")
-		bsb.content_margin_left = 16
+		bsb.content_margin_left = 14
 		bsb.content_margin_right = 16
 		bsb.content_margin_top = 12
 		bsb.content_margin_bottom = 12
@@ -284,6 +296,8 @@ func open(p_party: Array, p_bag: Dictionary, zone_id: String, is_muted: bool, is
 	exp_share_on = is_exp_share
 	cursor_idx = 0
 	visible = true
+	sub_panel.visible = false
+	sub_dim.visible = false
 	_show_grid()
 	modulate.a = 0.0
 	var tw := create_tween()
@@ -291,21 +305,52 @@ func open(p_party: Array, p_bag: Dictionary, zone_id: String, is_muted: bool, is
 
 
 func _animate_sub_in() -> void:
-	sub_panel.modulate.a = 0.0
+	main_grid_root.visible = true
+	sub_dim.visible = true
+	sub_dim.modulate.a = 0.0
+	sub_panel.visible = true
+	sub_panel.modulate.a = 1.0
+	var slide_w := maxf(540.0, get_viewport_rect().size.x * 0.86)
+	sub_panel.offset_left = -slide_w
+	sub_panel.offset_right = -slide_w
 	var tw := create_tween()
-	tw.tween_property(sub_panel, "modulate:a", 1.0, 0.14)
+	tw.set_parallel(true)
+	tw.tween_property(sub_dim, "modulate:a", 1.0, 0.22)
+	tw.tween_property(sub_panel, "offset_left", 0.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(sub_panel, "offset_right", 0.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _close() -> void:
+	sub_panel.visible = false
+	sub_dim.visible = false
 	visible = false
 	closed.emit()
 
 
 func _show_grid() -> void:
+	var was_sub := (active_sub != "grid" and sub_panel.visible)
 	active_sub = "grid"
 	main_grid_root.visible = true
-	sub_panel.visible = false
 	_refresh_grid_selection()
+	if was_sub:
+		var slide_w := maxf(540.0, get_viewport_rect().size.x * 0.86)
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(sub_dim, "modulate:a", 0.0, 0.20)
+		tw.tween_property(sub_panel, "offset_left", -slide_w, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(sub_panel, "offset_right", -slide_w, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(func():
+			if active_sub == "grid":
+				sub_panel.visible = false
+				sub_dim.visible = false
+				sub_panel.offset_left = 0.0
+				sub_panel.offset_right = 0.0
+		)
+	else:
+		sub_panel.visible = false
+		sub_dim.visible = false
+		sub_panel.offset_left = 0.0
+		sub_panel.offset_right = 0.0
 
 
 func _refresh_grid_selection() -> void:
@@ -424,7 +469,8 @@ func _add_tab_btn(label: String, is_active: bool, cb: Callable) -> void:
 func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 	active_sub = "bag"
 	active_bag_tab = tab
-	main_grid_root.visible = false
+	main_grid_root.visible = true
+	sub_dim.visible = true
 	sub_panel.visible = true
 	sub_title_lbl.text = "BAG (MOCHILA)"
 	_clear_sub()

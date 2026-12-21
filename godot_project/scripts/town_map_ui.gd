@@ -80,13 +80,13 @@ func _build_layout() -> void:
 		wf.stretch_mode = TextureRect.STRETCH_SCALE
 		add_child(wf)
 
-	# Framed high-clarity Kanto Map container (crisp linear filtering, clean aspect)
+	# Framed high-clarity Kanto Map container sized to fit cleanly inside worldmap_frame.png
 	var frame := PanelContainer.new()
-	frame.anchor_left = 0.12
-	frame.anchor_top = 0.08
-	frame.anchor_right = 0.88
-	frame.anchor_bottom = 0.89
-	frame.add_theme_stylebox_override("panel", _box(Color(0.08, 0.14, 0.26), Color(0.95, 0.84, 0.34), 10, 3, 6, 6))
+	frame.anchor_left = 0.165
+	frame.anchor_top = 0.13
+	frame.anchor_right = 0.835
+	frame.anchor_bottom = 0.845
+	frame.add_theme_stylebox_override("panel", _box(Color(0.06, 0.12, 0.22, 0.90), Color(0.95, 0.84, 0.34, 0.0), 4, 0, 2, 2))
 	add_child(frame)
 
 	map_rect = TextureRect.new()

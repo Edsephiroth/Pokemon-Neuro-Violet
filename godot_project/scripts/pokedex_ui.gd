@@ -90,7 +90,7 @@ func _build_layout() -> void:
 		bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
 		add_child(bg_tex)
 
-	# Top Header Bar (Official PSDK pokedex/frame.png)
+	# Top Header Bar (Official untinted PSDK pokedex/frame.png + ONLY Back button!)
 	var header := PanelContainer.new()
 	header.anchor_left = 0.0
 	header.anchor_top = 0.0
@@ -99,7 +99,6 @@ func _build_layout() -> void:
 	if ResourceLoader.exists("res://assets/ui/psdk/pokedex_frame.png"):
 		var hsb := StyleBoxTexture.new()
 		hsb.texture = load("res://assets/ui/psdk/pokedex_frame.png")
-		hsb.modulate_color = Color(0.62, 0.12, 0.18, 0.98)
 		hsb.content_margin_left = 14
 		hsb.content_margin_right = 14
 		hsb.content_margin_top = 6
@@ -113,38 +112,13 @@ func _build_layout() -> void:
 	hrow.add_theme_constant_override("separation", 10)
 	header.add_child(hrow)
 
-	var title := _lbl("POKEDEX OFICIAL", 18, Color(1, 1, 1))
-	title.add_theme_color_override("font_outline_color", Color(0.18, 0.02, 0.05))
-	title.add_theme_constant_override("outline_size", 3)
-	hrow.add_child(title)
-
-	stats_lbl = _lbl("Vistos: 0  |  Capturados: 0", 14, Color(1.0, 0.94, 0.62))
-	stats_lbl.add_theme_color_override("font_outline_color", Color(0.18, 0.02, 0.05))
-	stats_lbl.add_theme_constant_override("outline_size", 3)
-	stats_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hrow.add_child(stats_lbl)
-
-	filter_btn = Button.new()
-	filter_btn.text = "Kanto (151)"
-	filter_btn.focus_mode = Control.FOCUS_NONE
-	if ds_font:
-		filter_btn.add_theme_font_override("font", ds_font)
-	filter_btn.add_theme_font_size_override("font_size", 13)
-	_style_btn(filter_btn, Color(0.18, 0.42, 0.72), Color(1, 1, 1, 0.9), 10, 1)
-	filter_btn.pressed.connect(func():
-		show_all_national = not show_all_national
-		selected_idx = 0
-		_rebuild_list()
-	)
-	hrow.add_child(filter_btn)
-
 	var close_btn := Button.new()
-	close_btn.text = "Fechar [Esc]"
+	close_btn.text = "< Voltar [Esc]"
 	close_btn.focus_mode = Control.FOCUS_NONE
 	if ds_font:
 		close_btn.add_theme_font_override("font", ds_font)
-	close_btn.add_theme_font_size_override("font_size", 13)
-	_style_btn(close_btn, Color(0.14, 0.16, 0.22), Color(1, 1, 1, 0.9), 10, 1)
+	close_btn.add_theme_font_size_override("font_size", 14)
+	_style_btn(close_btn, Color(0.14, 0.16, 0.22), Color(1, 1, 1, 0.9), 10, 2)
 	close_btn.pressed.connect(func():
 		visible = false
 		closed.emit()
@@ -321,8 +295,10 @@ func _rebuild_list() -> void:
 			continue
 		current_ids.append(pid)
 
-	filter_btn.text = "Nacional (%d)" % BattleDB.sorted_ids.size() if show_all_national else "Kanto (151)"
-	stats_lbl.text = "Vistos: %d   |   Capturados: %d" % [seen_map.size(), caught_map.size()]
+	if filter_btn != null:
+		filter_btn.text = "Nacional (%d)" % BattleDB.sorted_ids.size() if show_all_national else "Kanto (151)"
+	if stats_lbl != null:
+		stats_lbl.text = "Vistos: %d   |   Capturados: %d" % [seen_map.size(), caught_map.size()]
 
 	for c in list_box.get_children():
 		c.queue_free()
