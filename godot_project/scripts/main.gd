@@ -223,8 +223,8 @@ func _try_trigger_world_events() -> void:
 	var now_ms: int = Time.get_ticks_msec()
 	var exp_ms: int = now_ms + WORLD_EVENT_DURATION_MS
 
-	# 1.0% chance: Mass Outbreak (60% encounter rate in reported zone)
-	if world_events.size() < 2 and not world_events.has("outbreak") and overworld_rng.randf() < 0.01:
+	# 0.5% chance per battle: Mass Outbreak (60% encounter rate in reported zone)
+	if world_events.size() < 2 and not world_events.has("outbreak") and overworld_rng.randf() < 0.005:
 		var z: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
 		var s: String = outbreak_pool[overworld_rng.randi() % outbreak_pool.size()]
 		world_events["outbreak"] = {
@@ -235,7 +235,7 @@ func _try_trigger_world_events() -> void:
 			"expires_at_ms": exp_ms,
 		}
 
-	# 1.0% chance: Shiny Sighting
+	# 1.0% chance per battle: Reported Shiny Sighting (normal wild shiny odds remain 1/4096)
 	if world_events.size() < 2 and not world_events.has("shiny") and overworld_rng.randf() < 0.01:
 		var z: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
 		var s: String = shiny_pool[overworld_rng.randi() % shiny_pool.size()]
@@ -247,8 +247,8 @@ func _try_trigger_world_events() -> void:
 			"expires_at_ms": exp_ms,
 		}
 
-	# 0.5% chance: Rare Kanto Pokémon (no fossils, no legendaries, no mythicals, no National Dex)
-	if world_events.size() < 2 and not world_events.has("rare") and overworld_rng.randf() < 0.005:
+	# 0.1% chance per battle: Rare Kanto Pokémon (no fossils, no legendaries, no mythicals, no National Dex)
+	if world_events.size() < 2 and not world_events.has("rare") and overworld_rng.randf() < 0.001:
 		var z: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
 		var s: String = rare_pool[overworld_rng.randi() % rare_pool.size()]
 		world_events["rare"] = {
@@ -958,6 +958,17 @@ func _update_zone_for_pos(cell: Vector2i, animate_banner: bool = true) -> void:
 				banner_label.text = str(z.get("name", zid))
 				map_encounters = z.get("encounters", map_encounters)
 				play_bgm(current_zone_bgm)
+				_prune_world_events()
+				if world_events.has("rare"):
+					var rr: Dictionary = world_events["rare"]
+					if str(rr.get("zone_id", "")) == zid:
+						var r_sp := str(rr.get("species_id", ""))
+						var r_dex := int(BattleDB.pokemon.get(r_sp, {}).get("id", 0))
+						if r_dex > 0 and sfx_player != null:
+							var cry_st := BattleDB.get_cry_stream(r_dex)
+							if cry_st != null:
+								sfx_player.stream = cry_st
+								sfx_player.play()
 				if animate_banner:
 					banner_panel.position = Vector2(-220, 10)
 					var tw := create_tween()
@@ -1454,7 +1465,6 @@ func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> v
 	tw2.tween_property(banner_panel, "position", Vector2(10, 10), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tw2.finished
 	is_warping = false
-	_try_trigger_world_events()
 
 
 func _pick_wild_mon() -> PokemonInstance:

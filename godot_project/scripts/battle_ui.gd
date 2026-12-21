@@ -182,10 +182,10 @@ func _build_layout() -> void:
 	arena.add_child(enemy_shadow)
 
 	var player_ground := TextureRect.new()
-	player_ground.anchor_left = -0.02
-	player_ground.anchor_top = 0.56
-	player_ground.anchor_right = 0.48
-	player_ground.anchor_bottom = 0.84
+	player_ground.anchor_left = -0.06
+	player_ground.anchor_top = 0.58
+	player_ground.anchor_right = 0.50
+	player_ground.anchor_bottom = 0.94
 	player_ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	player_ground.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	player_ground.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -204,12 +204,12 @@ func _build_layout() -> void:
 	enemy_sprite.pivot_offset = Vector2(108, 86)
 	arena.add_child(enemy_sprite)
 
-	# Larger Player Pokemon Sprite closer to the left!
+	# Larger Player Pokemon Sprite centered squarely inside player_ground!
 	player_sprite = TextureRect.new()
 	player_sprite.anchor_left = -0.02
-	player_sprite.anchor_top = 0.14
+	player_sprite.anchor_top = 0.10
 	player_sprite.anchor_right = 0.46
-	player_sprite.anchor_bottom = 0.80
+	player_sprite.anchor_bottom = 0.76
 	player_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	player_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	player_sprite.pivot_offset = Vector2(128, 112)
