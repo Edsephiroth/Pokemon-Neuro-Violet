@@ -77,9 +77,25 @@ func _btn(txt: String, bg: Color, border: Color, sz: int = 16) -> Button:
 		b.add_theme_font_override("font", ds_font)
 	b.add_theme_font_size_override("font_size", sz)
 	b.add_theme_color_override("font_color", Color(1, 1, 1))
-	b.add_theme_stylebox_override("normal", _sb(bg, border, 8, 2))
-	b.add_theme_stylebox_override("hover", _sb(bg.lightened(0.14), Color(1, 1, 1), 8, 2))
-	b.add_theme_stylebox_override("pressed", _sb(bg.darkened(0.14), Color(1, 1, 1), 8, 2))
+	b.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.14))
+	b.add_theme_constant_override("outline_size", 2)
+	if ResourceLoader.exists("res://assets/ui/psdk/pc_btn_list.png"):
+		var tex: Texture2D = load("res://assets/ui/psdk/pc_btn_list.png")
+		var n := StyleBoxTexture.new()
+		n.texture = tex
+		n.modulate_color = bg.lightened(0.35)
+		n.content_margin_left = 10; n.content_margin_right = 10; n.content_margin_top = 6; n.content_margin_bottom = 6
+		var h := StyleBoxTexture.new()
+		h.texture = tex
+		h.modulate_color = bg.lightened(0.55)
+		h.content_margin_left = 10; h.content_margin_right = 10; h.content_margin_top = 6; h.content_margin_bottom = 6
+		b.add_theme_stylebox_override("normal", n)
+		b.add_theme_stylebox_override("hover", h)
+		b.add_theme_stylebox_override("pressed", h)
+	else:
+		b.add_theme_stylebox_override("normal", _sb(bg, border, 8, 2))
+		b.add_theme_stylebox_override("hover", _sb(bg.lightened(0.14), Color(1, 1, 1), 8, 2))
+		b.add_theme_stylebox_override("pressed", _sb(bg.darkened(0.14), Color(1, 1, 1), 8, 2))
 	return b
 
 

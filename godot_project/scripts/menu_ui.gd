@@ -208,14 +208,23 @@ func _build_layout() -> void:
 	)
 	frow.add_child(close_btn)
 
-	# Subscreen Panel (Bag / Town Map / Options / Debug)
+	# Subscreen Panel (Bag / Options / Debug — Official PSDK bag_win_info.png)
 	sub_panel = PanelContainer.new()
 	sub_panel.anchor_left = 0.05
 	sub_panel.anchor_top = 0.04
 	sub_panel.anchor_right = 0.95
 	sub_panel.anchor_bottom = 0.90
 	sub_panel.visible = false
-	sub_panel.add_theme_stylebox_override("panel", _pill(Color(0.96, 0.97, 0.99, 0.99), Color(0.12, 0.16, 0.24), 10, 3, 12, 8))
+	if ResourceLoader.exists("res://assets/ui/psdk/bag_win_info.png"):
+		var bsb := StyleBoxTexture.new()
+		bsb.texture = load("res://assets/ui/psdk/bag_win_info.png")
+		bsb.content_margin_left = 16
+		bsb.content_margin_right = 16
+		bsb.content_margin_top = 12
+		bsb.content_margin_bottom = 12
+		sub_panel.add_theme_stylebox_override("panel", bsb)
+	else:
+		sub_panel.add_theme_stylebox_override("panel", _pill(Color(0.96, 0.97, 0.99, 0.99), Color(0.12, 0.16, 0.24), 10, 3, 12, 8))
 	add_child(sub_panel)
 
 	var sv := VBoxContainer.new()
@@ -223,8 +232,21 @@ func _build_layout() -> void:
 	sub_panel.add_child(sv)
 
 	var s_head := HBoxContainer.new()
+	s_head.add_theme_constant_override("separation", 8)
 	sv.add_child(s_head)
-	sub_title_lbl = _lbl("BAG", 17, Color(0.10, 0.14, 0.22))
+
+	if ResourceLoader.exists("res://assets/ui/psdk/bag_sprite.png"):
+		var bag_ic := TextureRect.new()
+		bag_ic.texture = load("res://assets/ui/psdk/bag_sprite.png")
+		bag_ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		bag_ic.custom_minimum_size = Vector2(28, 28)
+		bag_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bag_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		s_head.add_child(bag_ic)
+
+	sub_title_lbl = _lbl("BAG", 18, Color(0.98, 0.99, 1.0))
+	sub_title_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	sub_title_lbl.add_theme_constant_override("outline_size", 3)
 	sub_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s_head.add_child(sub_title_lbl)
 
@@ -447,7 +469,16 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 		var qty := int(bag.get(sym, 0))
 		var it: Dictionary = BattleDB.items.get(sym, {"name": sym, "desc": ""})
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", _pill(Color(0.92, 0.94, 0.98), Color(0.76, 0.80, 0.88), 8, 1, 8, 4))
+		if ResourceLoader.exists("res://assets/ui/psdk/bag_btn_list.png"):
+			var csb := StyleBoxTexture.new()
+			csb.texture = load("res://assets/ui/psdk/bag_btn_list.png")
+			csb.content_margin_left = 12
+			csb.content_margin_right = 18
+			csb.content_margin_top = 8
+			csb.content_margin_bottom = 10
+			card.add_theme_stylebox_override("panel", csb)
+		else:
+			card.add_theme_stylebox_override("panel", _pill(Color(0.92, 0.94, 0.98), Color(0.76, 0.80, 0.88), 8, 1, 8, 4))
 		sub_content.add_child(card)
 
 		var row := HBoxContainer.new()
@@ -470,10 +501,15 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 		var info_col := VBoxContainer.new()
 		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info_col)
-		info_col.add_child(_lbl("%s   x%d" % [title_txt, qty], 15, Color(0.10, 0.14, 0.22)))
+		var tl := _lbl("%s   x%d" % [title_txt, qty], 15, Color(0.98, 0.99, 1.0))
+		tl.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.12))
+		tl.add_theme_constant_override("outline_size", 3)
+		info_col.add_child(tl)
 		var desc_s := str(it.get("desc", ""))
 		if desc_s != "":
-			var dl := _lbl(desc_s.substr(0, 110), 14, Color(0.32, 0.36, 0.44))
+			var dl := _lbl(desc_s.substr(0, 78), 13, Color(0.88, 0.93, 1.0))
+			dl.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.12))
+			dl.add_theme_constant_override("outline_size", 2)
 			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			info_col.add_child(dl)
 

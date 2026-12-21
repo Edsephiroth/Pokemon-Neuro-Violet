@@ -331,13 +331,24 @@ func _build_ui() -> void:
 	forest_dark_rect.visible = false
 	root_ui.add_child(forest_dark_rect)
 
-	# Gen 4/5 Area Banner (top-left)
+	# Official PSDK Area Banner (top-left)
 	banner_panel = PanelContainer.new()
 	banner_panel.position = Vector2(10, 10)
-	banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.95, 0.96, 0.98, 0.94), Color(0.20, 0.34, 0.56), 6, 3))
+	if ResourceLoader.exists("res://assets/ui/psdk/ow_panel_1.png"):
+		var bsb := StyleBoxTexture.new()
+		bsb.texture = load("res://assets/ui/psdk/ow_panel_1.png")
+		bsb.content_margin_left = 14
+		bsb.content_margin_right = 14
+		bsb.content_margin_top = 6
+		bsb.content_margin_bottom = 6
+		banner_panel.add_theme_stylebox_override("panel", bsb)
+	else:
+		banner_panel.add_theme_stylebox_override("panel", _make_style(Color(0.95, 0.96, 0.98, 0.94), Color(0.20, 0.34, 0.56), 6, 3))
 	root_ui.add_child(banner_panel)
 
-	banner_label = _ds_lbl("Cidade de Pallet", 16, Color(0.12, 0.16, 0.24))
+	banner_label = _ds_lbl("Cidade de Pallet", 16, Color(0.98, 0.99, 1.0))
+	banner_label.add_theme_color_override("font_outline_color", Color(0.06, 0.10, 0.18))
+	banner_label.add_theme_constant_override("outline_size", 3)
 	banner_panel.add_child(banner_label)
 
 	# Controls / status bar (top-right)
@@ -354,16 +365,25 @@ func _build_ui() -> void:
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status_panel.add_child(status_label)
 
-	# Gen 4/5 Dialogue Box (bottom)
+	# Official PSDK Overworld Dialogue Box (windowskins/message_box.png)
 	dialogue_panel = PanelContainer.new()
 	dialogue_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	dialogue_panel.offset_left = 16
 	dialogue_panel.offset_right = -16
-	dialogue_panel.offset_top = -94
+	dialogue_panel.offset_top = -98
 	dialogue_panel.offset_bottom = -10
 	dialogue_panel.visible = false
 	dialogue_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	dialogue_panel.add_theme_stylebox_override("panel", _make_style(Color(0.96, 0.97, 0.98, 0.98), Color(0.22, 0.34, 0.56), 8, 3))
+	if ResourceLoader.exists("res://assets/ui/psdk/ow_message_box.png"):
+		var msb := StyleBoxTexture.new()
+		msb.texture = load("res://assets/ui/psdk/ow_message_box.png")
+		msb.content_margin_left = 18
+		msb.content_margin_right = 18
+		msb.content_margin_top = 12
+		msb.content_margin_bottom = 10
+		dialogue_panel.add_theme_stylebox_override("panel", msb)
+	else:
+		dialogue_panel.add_theme_stylebox_override("panel", _make_style(Color(0.96, 0.97, 0.98, 0.98), Color(0.22, 0.34, 0.56), 8, 3))
 	dialogue_panel.gui_input.connect(func(ev: InputEvent):
 		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
 			_handle_interact()
@@ -373,12 +393,14 @@ func _build_ui() -> void:
 	var vbox := VBoxContainer.new()
 	dialogue_panel.add_child(vbox)
 
-	dialogue_label = _ds_lbl("", 20, Color(0.10, 0.13, 0.20))
+	dialogue_label = _ds_lbl("", 20, Color(0.98, 0.99, 1.0))
+	dialogue_label.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	dialogue_label.add_theme_constant_override("outline_size", 3)
 	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue_label.custom_minimum_size = Vector2(0, 52)
 	vbox.add_child(dialogue_label)
 
-	dialogue_hint = _ds_lbl(">> Toque aqui, aperte A ou Z / Espaco", 14, Color(0.30, 0.44, 0.68))
+	dialogue_hint = _ds_lbl(">> Toque aqui, aperte A ou Z / Espaco", 14, Color(0.68, 0.90, 1.0))
 	dialogue_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	vbox.add_child(dialogue_hint)
 

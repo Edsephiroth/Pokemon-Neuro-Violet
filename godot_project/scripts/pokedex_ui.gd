@@ -90,13 +90,23 @@ func _build_layout() -> void:
 		bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
 		add_child(bg_tex)
 
-	# Top Header Bar
+	# Top Header Bar (Official PSDK pokedex/frame.png)
 	var header := PanelContainer.new()
 	header.anchor_left = 0.0
 	header.anchor_top = 0.0
 	header.anchor_right = 1.0
 	header.anchor_bottom = 0.13
-	header.add_theme_stylebox_override("panel", _box(Color(0.56, 0.08, 0.14, 0.92), Color(0.98, 0.84, 0.86), 0, 2, 12, 4))
+	if ResourceLoader.exists("res://assets/ui/psdk/pokedex_frame.png"):
+		var hsb := StyleBoxTexture.new()
+		hsb.texture = load("res://assets/ui/psdk/pokedex_frame.png")
+		hsb.modulate_color = Color(0.62, 0.12, 0.18, 0.98)
+		hsb.content_margin_left = 14
+		hsb.content_margin_right = 14
+		hsb.content_margin_top = 6
+		hsb.content_margin_bottom = 6
+		header.add_theme_stylebox_override("panel", hsb)
+	else:
+		header.add_theme_stylebox_override("panel", _box(Color(0.56, 0.08, 0.14, 0.92), Color(0.98, 0.84, 0.86), 0, 2, 12, 4))
 	add_child(header)
 
 	var hrow := HBoxContainer.new()
@@ -104,9 +114,13 @@ func _build_layout() -> void:
 	header.add_child(hrow)
 
 	var title := _lbl("POKEDEX OFICIAL", 18, Color(1, 1, 1))
+	title.add_theme_color_override("font_outline_color", Color(0.18, 0.02, 0.05))
+	title.add_theme_constant_override("outline_size", 3)
 	hrow.add_child(title)
 
-	stats_lbl = _lbl("Vistos: 0  |  Capturados: 0", 14, Color(1.0, 0.92, 0.60))
+	stats_lbl = _lbl("Vistos: 0  |  Capturados: 0", 14, Color(1.0, 0.94, 0.62))
+	stats_lbl.add_theme_color_override("font_outline_color", Color(0.18, 0.02, 0.05))
+	stats_lbl.add_theme_constant_override("outline_size", 3)
 	stats_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hrow.add_child(stats_lbl)
 
@@ -181,10 +195,10 @@ func _build_layout() -> void:
 	if ResourceLoader.exists("res://assets/ui/psdk/pokedex_winsprite.png"):
 		var ssb := StyleBoxTexture.new()
 		ssb.texture = load("res://assets/ui/psdk/pokedex_winsprite.png")
-		ssb.content_margin_left = 8
-		ssb.content_margin_right = 8
-		ssb.content_margin_top = 8
-		ssb.content_margin_bottom = 8
+		ssb.content_margin_left = 10
+		ssb.content_margin_right = 10
+		ssb.content_margin_top = 4
+		ssb.content_margin_bottom = 22
 		spr_box.add_theme_stylebox_override("panel", ssb)
 	else:
 		spr_box.add_theme_stylebox_override("panel", _box(Color(0.90, 0.94, 0.98), Color(0.68, 0.76, 0.86), 10, 2, 6, 6))
@@ -244,10 +258,19 @@ func _build_layout() -> void:
 
 	rv.add_child(HSeparator.new())
 
-	# Official Description Box
+	# Official Description Box (PSDK pokedex/wininfos.png)
 	var desc_panel := PanelContainer.new()
 	desc_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_panel.add_theme_stylebox_override("panel", _box(Color(0.94, 0.96, 0.99), Color(0.76, 0.82, 0.90), 8, 1, 12, 10))
+	if ResourceLoader.exists("res://assets/ui/psdk/pokedex_wininfos.png"):
+		var dsb := StyleBoxTexture.new()
+		dsb.texture = load("res://assets/ui/psdk/pokedex_wininfos.png")
+		dsb.content_margin_left = 14
+		dsb.content_margin_right = 14
+		dsb.content_margin_top = 12
+		dsb.content_margin_bottom = 10
+		desc_panel.add_theme_stylebox_override("panel", dsb)
+	else:
+		desc_panel.add_theme_stylebox_override("panel", _box(Color(0.94, 0.96, 0.99), Color(0.76, 0.82, 0.90), 8, 1, 12, 10))
 	rv.add_child(desc_panel)
 
 	detail_desc = _lbl("", 17, Color(0.12, 0.14, 0.20))

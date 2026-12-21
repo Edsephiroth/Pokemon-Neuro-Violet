@@ -71,6 +71,14 @@ func _build_layout() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.05, 0.10, 0.20, 0.98)
 	add_child(bg)
+	if ResourceLoader.exists("res://assets/ui/psdk/worldmap_frame.png"):
+		var wf := TextureRect.new()
+		wf.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		wf.texture = load("res://assets/ui/psdk/worldmap_frame.png")
+		wf.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		wf.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		wf.stretch_mode = TextureRect.STRETCH_SCALE
+		add_child(wf)
 
 	# Framed high-clarity Kanto Map container (crisp linear filtering, clean aspect)
 	var frame := PanelContainer.new()

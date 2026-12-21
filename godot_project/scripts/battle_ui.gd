@@ -171,9 +171,9 @@ func _build_layout() -> void:
 
 	var enemy_shadow := TextureRect.new()
 	enemy_shadow.anchor_left = 0.62
-	enemy_shadow.anchor_top = 0.43
+	enemy_shadow.anchor_top = 0.40
 	enemy_shadow.anchor_right = 0.86
-	enemy_shadow.anchor_bottom = 0.52
+	enemy_shadow.anchor_bottom = 0.49
 	enemy_shadow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	enemy_shadow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	enemy_shadow.modulate = Color(1, 1, 1, 0.72)
@@ -193,12 +193,12 @@ func _build_layout() -> void:
 		player_ground.texture = load("res://assets/ui/psdk/ground_1_back.png")
 	arena.add_child(player_ground)
 
-	# Large Enemy Pokemon Sprite (upper-right)
+	# Large Enemy Pokemon Sprite (raised cleanly onto the upper-right Battle Ground)
 	enemy_sprite = TextureRect.new()
 	enemy_sprite.anchor_left = 0.56
-	enemy_sprite.anchor_top = 0.02
+	enemy_sprite.anchor_top = -0.05
 	enemy_sprite.anchor_right = 0.92
-	enemy_sprite.anchor_bottom = 0.54
+	enemy_sprite.anchor_bottom = 0.45
 	enemy_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	enemy_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	enemy_sprite.pivot_offset = Vector2(108, 86)

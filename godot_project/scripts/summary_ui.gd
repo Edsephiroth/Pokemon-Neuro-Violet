@@ -239,15 +239,28 @@ func _refresh() -> void:
 		var is_sel := (i == selected_idx)
 		var card := PanelContainer.new()
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
-		card.add_theme_stylebox_override("panel", _box(Color(0.08, 0.12, 0.18, 0.96) if is_sel else Color(0.98, 0.99, 1.0, 0.98), Color(1, 1, 1) if is_sel else Color(0.12, 0.72, 0.92), 18, 3 if is_sel else 2))
+		var slot_tex_path := "res://assets/ui/psdk/party_slot_sel.png" if is_sel else "res://assets/ui/psdk/party_slot_normal.png"
+		if ResourceLoader.exists(slot_tex_path):
+			var psb := StyleBoxTexture.new()
+			psb.texture = load(slot_tex_path)
+			if is_sel:
+				psb.modulate_color = Color(1.0, 0.95, 0.68)
+			psb.content_margin_left = 14
+			psb.content_margin_right = 14
+			psb.content_margin_top = 10
+			psb.content_margin_bottom = 10
+			card.add_theme_stylebox_override("panel", psb)
+		else:
+			card.add_theme_stylebox_override("panel", _box(Color(0.08, 0.12, 0.18, 0.96) if is_sel else Color(0.98, 0.99, 1.0, 0.98), Color(1, 1, 1) if is_sel else Color(0.12, 0.72, 0.92), 18, 3 if is_sel else 2))
 
 		var hrow := HBoxContainer.new()
-		hrow.add_theme_constant_override("separation", 8)
+		hrow.add_theme_constant_override("separation", 16)
 		card.add_child(hrow)
 
 		var icon := TextureRect.new()
 		icon.texture = load(m.get_sprite_path(false))
 		icon.custom_minimum_size = Vector2(36, 36)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		hrow.add_child(icon)
@@ -260,7 +273,10 @@ func _refresh() -> void:
 		var sh := " ★" if m.shiny else ""
 		var gs := (" " + m.get_gender_symbol()) if m.get_gender_symbol() != "" else ""
 		var st := (" [" + m.get_display_status() + "]") if m.get_display_status() != "" else ""
-		iv.add_child(_lbl("%s%s%s  Nv.%d%s" % [m.nickname, gs, sh, m.level, st], 13, Color(1, 1, 1) if is_sel else Color(0.10, 0.14, 0.20)))
+		var nl := _lbl("%s%s%s  Nv.%d%s" % [m.nickname, gs, sh, m.level, st], 13, Color(1, 1, 1))
+		nl.add_theme_color_override("font_outline_color", Color(0.06, 0.10, 0.18))
+		nl.add_theme_constant_override("outline_size", 3)
+		iv.add_child(nl)
 
 		var hp_bar := ProgressBar.new()
 		hp_bar.custom_minimum_size = Vector2(0, 7)
@@ -275,7 +291,10 @@ func _refresh() -> void:
 		hp_bar.add_theme_stylebox_override("fill", hfill)
 		iv.add_child(hp_bar)
 
-		iv.add_child(_lbl("%d/%d HP" % [m.hp, m.max_hp], 11, Color(0.82, 0.92, 1.0) if is_sel else Color(0.24, 0.30, 0.40)))
+		var hl := _lbl("%d/%d HP" % [m.hp, m.max_hp], 11, Color(0.96, 0.98, 1.0))
+		hl.add_theme_color_override("font_outline_color", Color(0.06, 0.10, 0.18))
+		hl.add_theme_constant_override("outline_size", 2)
+		iv.add_child(hl)
 
 		var idx := i
 		card.gui_input.connect(func(ev_in: InputEvent):
