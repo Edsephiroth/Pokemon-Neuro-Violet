@@ -476,12 +476,12 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 	_clear_sub()
 
 	var tabs := [
-		["ball", "Bolas"],
+		["ball", "Pokébolas"],
 		["medicine", "Cura"],
-		["evo", "Evolucao"],
-		["held", "Held/Placas/Mega"],
-		["tm", "TMs/HMs"],
-		["key", "Key Items"],
+		["evo", "Evolução"],
+		["held", "Equipáveis / Mega"],
+		["tm", "TMs / HMs"],
+		["key", "Itens-Chave"],
 	]
 	for t in tabs:
 		var tid: String = str(t[0])
@@ -551,9 +551,9 @@ func _open_bag_sub(tab: String = "ball", feedback: String = "") -> void:
 		tl.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.12))
 		tl.add_theme_constant_override("outline_size", 3)
 		info_col.add_child(tl)
-		var desc_s := str(it.get("desc", ""))
+		var desc_s := str(it.get("desc", "")).strip_edges()
 		if desc_s != "":
-			var dl := _lbl(desc_s.substr(0, 78), 13, Color(0.88, 0.93, 1.0))
+			var dl := _lbl(desc_s, 13, Color(0.88, 0.93, 1.0))
 			dl.add_theme_color_override("font_outline_color", Color(0.05, 0.07, 0.12))
 			dl.add_theme_constant_override("outline_size", 2)
 			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

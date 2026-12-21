@@ -182,48 +182,82 @@ func _init_starter_team() -> void:
 		"potion": 2,
 		"poke_ball": 5,
 	}
-	_roll_world_events()
+	world_events = {}
+
+
+const WORLD_EVENT_DURATION_MS := 30 * 60 * 1000  # 30 minutes
+
+
+func _prune_world_events() -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	var expired: Array[String] = []
+	for k in world_events.keys():
+		var ev: Dictionary = world_events[k]
+		if int(ev.get("expires_at_ms", 0)) <= now_ms:
+			expired.append(str(k))
+	for k in expired:
+		world_events.erase(k)
 
 
 func _roll_world_events() -> void:
+	# Kept for PC refresh signal — only prunes expired events (never forces events)
+	_prune_world_events()
+
+
+func _try_trigger_world_events() -> void:
+	_prune_world_events()
+	if world_events.size() >= 2:
+		return
+
 	var zones_pool := [
 		{"id": "pallet_town",     "name": "Cidade de Pallet"},
 		{"id": "route_1",         "name": "Rota 1"},
 		{"id": "route_2",         "name": "Rota 2"},
 		{"id": "viridian_forest", "name": "Floresta de Viridian"},
 	]
-	var outbreak_pool := ["eevee", "vulpix", "growlithe", "abra", "gastly", "jigglypuff", "ponyta", "scyther", "meowth", "psyduck"]
-	var shiny_pool := ["pikachu", "pidgey", "caterpie", "weedle", "rattata", "oddish", "spearow"]
-	var rare_pool := ["dratini", "snorlax", "lapras", "bulbasaur", "charmander", "squirtle", "aerodactyl", "electabuzz", "magmar"]
+	# Strictly Kanto Dex (1..151) — NO fossils, NO legendaries, NO mythicals, NO National Dex
+	var outbreak_pool := ["eevee", "vulpix", "growlithe", "abra", "gastly", "jigglypuff", "ponyta", "scyther", "meowth", "psyduck", "pikachu", "oddish", "nidoranm", "nidoranf", "poliwag", "bellsprout"]
+	var shiny_pool := ["pikachu", "pidgey", "caterpie", "weedle", "rattata", "oddish", "spearow", "ekans", "sandshrew", "vulpix", "growlithe", "meowth"]
+	var rare_pool := ["dratini", "snorlax", "lapras", "eevee", "scyther", "pinsir", "electabuzz", "magmar", "chansey", "kangaskhan", "tauros", "porygon", "clefairy", "abra", "hitmonlee", "hitmonchan"]
 
-	var z1: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
-	var z2: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
-	var z3: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+	var now_ms: int = Time.get_ticks_msec()
+	var exp_ms: int = now_ms + WORLD_EVENT_DURATION_MS
 
-	var s1: String = outbreak_pool[overworld_rng.randi() % outbreak_pool.size()]
-	var s2: String = shiny_pool[overworld_rng.randi() % shiny_pool.size()]
-	var s3: String = rare_pool[overworld_rng.randi() % rare_pool.size()]
+	# 1.0% chance: Mass Outbreak (60% encounter rate in reported zone)
+	if world_events.size() < 2 and not world_events.has("outbreak") and overworld_rng.randf() < 0.01:
+		var z: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+		var s: String = outbreak_pool[overworld_rng.randi() % outbreak_pool.size()]
+		world_events["outbreak"] = {
+			"species_id": s,
+			"species_name": str(BattleDB.pokemon.get(s, {}).get("name", s.capitalize())),
+			"zone_id": str(z["id"]),
+			"zone_name": str(z["name"]),
+			"expires_at_ms": exp_ms,
+		}
 
-	world_events = {
-		"outbreak": {
-			"species_id": s1,
-			"species_name": str(BattleDB.pokemon.get(s1, {}).get("name", s1.capitalize())),
-			"zone_id": str(z1["id"]),
-			"zone_name": str(z1["name"]),
-		},
-		"shiny": {
-			"species_id": s2,
-			"species_name": str(BattleDB.pokemon.get(s2, {}).get("name", s2.capitalize())),
-			"zone_id": str(z2["id"]),
-			"zone_name": str(z2["name"]),
-		},
-		"rare": {
-			"species_id": s3,
-			"species_name": str(BattleDB.pokemon.get(s3, {}).get("name", s3.capitalize())),
-			"zone_id": str(z3["id"]),
-			"zone_name": str(z3["name"]),
-		},
-	}
+	# 1.0% chance: Shiny Sighting
+	if world_events.size() < 2 and not world_events.has("shiny") and overworld_rng.randf() < 0.01:
+		var z: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+		var s: String = shiny_pool[overworld_rng.randi() % shiny_pool.size()]
+		world_events["shiny"] = {
+			"species_id": s,
+			"species_name": str(BattleDB.pokemon.get(s, {}).get("name", s.capitalize())),
+			"zone_id": str(z["id"]),
+			"zone_name": str(z["name"]),
+			"expires_at_ms": exp_ms,
+		}
+
+	# 0.5% chance: Rare Kanto Pokémon (no fossils, no legendaries, no mythicals, no National Dex)
+	if world_events.size() < 2 and not world_events.has("rare") and overworld_rng.randf() < 0.005:
+		var z: Dictionary = zones_pool[overworld_rng.randi() % zones_pool.size()]
+		var s: String = rare_pool[overworld_rng.randi() % rare_pool.size()]
+		world_events["rare"] = {
+			"species_id": s,
+			"species_name": str(BattleDB.pokemon.get(s, {}).get("name", s.capitalize())),
+			"zone_id": str(z["id"]),
+			"zone_name": str(z["name"]),
+			"expires_at_ms": exp_ms,
+		}
 
 
 func _deposit_mon_to_pc(mon: PokemonInstance) -> bool:
@@ -1420,23 +1454,25 @@ func _warp_to(target_map: String, target_pos: Vector2i, target_dir: String) -> v
 	tw2.tween_property(banner_panel, "position", Vector2(10, 10), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tw2.finished
 	is_warping = false
+	_try_trigger_world_events()
 
 
 func _pick_wild_mon() -> PokemonInstance:
-	# Apply live PC World Events (Mass Outbreaks, Shiny Sightings & Rare Pokémon!)
+	# Apply live PC World Events (Mass Outbreaks = 60% encounter rate, Shiny Sightings & Rare Kanto Pokémon!)
+	_prune_world_events()
 	if world_events.has("outbreak"):
 		var ob: Dictionary = world_events["outbreak"]
-		if str(ob.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.40:
+		if str(ob.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.60:
 			var lv_ob := overworld_rng.randi_range(3, 6)
 			return PokemonInstance.create(str(ob["species_id"]), lv_ob, false, overworld_rng)
 	if world_events.has("shiny"):
 		var sh: Dictionary = world_events["shiny"]
-		if str(sh.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.22:
+		if str(sh.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.25:
 			var lv_sh := overworld_rng.randi_range(3, 6)
 			return PokemonInstance.create(str(sh["species_id"]), lv_sh, true, overworld_rng)
 	if world_events.has("rare"):
 		var rr: Dictionary = world_events["rare"]
-		if str(rr.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.16:
+		if str(rr.get("zone_id", "")) == current_zone_id and overworld_rng.randf() < 0.20:
 			var lv_rr := overworld_rng.randi_range(4, 7)
 			return PokemonInstance.create(str(rr["species_id"]), lv_rr, false, overworld_rng)
 
@@ -1486,8 +1522,8 @@ func _trigger_wild_encounter() -> void:
 	battle_ui.start_wild_battle(party, bag, wild_mon, exp_share_on, pokedex_caught)
 
 	var open_sh := create_tween().set_parallel(true)
-	open_sh.tween_property(shutter_top, "anchor_bottom", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	open_sh.tween_property(shutter_bot, "anchor_top", 1.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	open_sh.tween_property(shutter_top, "anchor_bottom", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	open_sh.tween_property(shutter_bot, "anchor_top", 1.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	await open_sh.finished
 	is_warping = false
 
@@ -1496,6 +1532,7 @@ func _on_battle_finished(result: String) -> void:
 	is_warping = true
 	if result == "win":
 		trainer_money += 250
+	_try_trigger_world_events()
 	# Smooth transition returning from battle to overworld!
 	fade_rect.color = Color(0, 0, 0, 1.0)
 	in_battle = false

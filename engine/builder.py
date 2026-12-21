@@ -227,25 +227,26 @@ class KantoMapBuilder:
             self.set_tile("Path_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
 
     def paint_tall_grass(self, x0: int, y0: int, w: int, h: int) -> None:
-        """Paint lush leafy tall grass patches (TECH-Nature 250..397) with exact 1:1 tile hitbox."""
+        """Paint official PSDK tall grass patches (TECH-Nature 115/116/117, 163/164/165 + top tips 67/68/69)."""
         for dy in range(h):
             for dx in range(w):
                 x, y = x0 + dx, y0 + dy
                 if not self.in_bounds(x, y):
                     continue
-                if dy == 0:
-                    lid = 250 if dx == 0 else (253 if dx == w - 1 else (251 if dx % 2 == 1 else 252))
-                elif dy == h - 1:
-                    lid = 394 if dx == 0 else (397 if dx == w - 1 else (395 if dx % 2 == 1 else 396))
+                if dy == h - 1:
+                    lid = 163 if dx == 0 else (165 if dx == w - 1 else 164)
                 else:
-                    if dx == 0:
-                        lid = 298 if dy % 2 == 1 else 346
-                    elif dx == w - 1:
-                        lid = 301 if dy % 2 == 1 else 349
-                    else:
-                        lid = 254 if (dx + dy) % 2 == 0 else 255
+                    lid = 115 if dx == 0 else (117 if dx == w - 1 else 116)
                 self.set_tile("Tall_grass_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
                 self.set_systemtag(x, y, SYSTAG_GRASS)
+        # Upper grass overhang tips on Tall_grass_2 directly north of top row (matching 020 Route.tmx)
+        if y0 - 1 >= 0:
+            for dx in range(w):
+                x = x0 + dx
+                if not self.in_bounds(x, y0 - 1):
+                    continue
+                tlid = 67 if dx == 0 else (69 if dx == w - 1 else 68)
+                self.set_tile("Tall_grass_2", x, y0 - 1, self.gid("TECH-Nature.tsx", tlid))
 
     def paint_flowers(self, x0: int, y0: int, w: int, h: int, style: str = "tulip") -> None:
         """Paint complete, unclipped 4-frame animated swaying flower patches onto Plant_A_1."""

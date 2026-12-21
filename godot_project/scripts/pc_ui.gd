@@ -310,44 +310,64 @@ func _render_your_pc_news() -> void:
 	cards.add_theme_constant_override("separation", 10)
 	sc.add_child(cards)
 
-	# 1. MASS OUTBREAK CARD
+	var now_ms: int = Time.get_ticks_msec()
+	var shown_any: bool = false
+
+	# 1. MASS OUTBREAK CARD (NO percentages shown!)
 	if world_events.has("outbreak"):
 		var ev: Dictionary = world_events["outbreak"]
-		cards.add_child(_build_event_card(
-			"MASS OUTBREAK (SURTO EM MASSA)",
-			str(ev.get("species_id", "eevee")),
-			str(ev.get("zone_name", "Rota 1")),
-			"Um grande surto de %s foi detectado em %s! Assim como nos jogos oficiais, a chance de encontrar este Pokemon na grama alta desta area aumentou em +40%%!" % [str(ev.get("species_name", "Eevee")), str(ev.get("zone_name", "Rota 1"))],
-			Color(0.16, 0.30, 0.54, 0.96),
-			Color(0.42, 0.86, 1.0),
-			false
-		))
+		var rem_m: int = maxi(1, int(ceil(float(int(ev.get("expires_at_ms", now_ms)) - now_ms) / 60000.0)))
+		if int(ev.get("expires_at_ms", now_ms + 1)) > now_ms:
+			shown_any = true
+			cards.add_child(_build_event_card(
+				"MASS OUTBREAK (SURTO EM MASSA)  —  %d min restantes" % rem_m,
+				str(ev.get("species_id", "eevee")),
+				str(ev.get("zone_name", "Rota 1")),
+				"Um grande surto de %s foi detectado em %s! Muitos exemplares estao aparecendo na grama alta desta area por tempo limitado." % [str(ev.get("species_name", "Eevee")), str(ev.get("zone_name", "Rota 1"))],
+				Color(0.16, 0.30, 0.54, 0.96),
+				Color(0.42, 0.86, 1.0),
+				false
+			))
 
-	# 2. SHINY SIGHTING CARD
+	# 2. SHINY SIGHTING CARD (NO percentages shown!)
 	if world_events.has("shiny"):
 		var ev: Dictionary = world_events["shiny"]
-		cards.add_child(_build_event_card(
-			"APARICAO SHINY (★ BRILHANTE)",
-			str(ev.get("species_id", "pikachu")),
-			str(ev.get("zone_name", "Floresta de Viridian")),
-			"Treinadores avistaram um %s SHINY (★) em %s! A chance de encontrar este Pokemon na forma Shiny nesta area esta drasticamente aumentada!" % [str(ev.get("species_name", "Pikachu")), str(ev.get("zone_name", "Floresta de Viridian"))],
-			Color(0.38, 0.28, 0.08, 0.96),
-			Color(1.0, 0.88, 0.30),
-			true
-		))
+		var rem_m: int = maxi(1, int(ceil(float(int(ev.get("expires_at_ms", now_ms)) - now_ms) / 60000.0)))
+		if int(ev.get("expires_at_ms", now_ms + 1)) > now_ms:
+			shown_any = true
+			cards.add_child(_build_event_card(
+				"APARICAO SHINY (★ BRILHANTE)  —  %d min restantes" % rem_m,
+				str(ev.get("species_id", "pikachu")),
+				str(ev.get("zone_name", "Floresta de Viridian")),
+				"Treinadores avistaram um %s SHINY (★) em %s! Explore a area antes que ele desapareca." % [str(ev.get("species_name", "Pikachu")), str(ev.get("zone_name", "Floresta de Viridian"))],
+				Color(0.38, 0.28, 0.08, 0.96),
+				Color(1.0, 0.88, 0.30),
+				true
+			))
 
-	# 3. RARE POKEMON SIGHTING CARD
+	# 3. RARE KANTO POKEMON SIGHTING CARD (NO percentages shown!)
 	if world_events.has("rare"):
 		var ev: Dictionary = world_events["rare"]
-		cards.add_child(_build_event_card(
-			"POKEMON RARO NA AREA",
-			str(ev.get("species_id", "dratini")),
-			str(ev.get("zone_name", "Rota 2")),
-			"Um raro %s foi visto vagando por %s! Explore a grama alta desta regiao para ter a chance de encontra-lo e captura-lo!" % [str(ev.get("species_name", "Dratini")), str(ev.get("zone_name", "Rota 2"))],
-			Color(0.28, 0.14, 0.42, 0.96),
-			Color(0.84, 0.54, 1.0),
-			false
-		))
+		var rem_m: int = maxi(1, int(ceil(float(int(ev.get("expires_at_ms", now_ms)) - now_ms) / 60000.0)))
+		if int(ev.get("expires_at_ms", now_ms + 1)) > now_ms:
+			shown_any = true
+			cards.add_child(_build_event_card(
+				"POKEMON RARO NA AREA  —  %d min restantes" % rem_m,
+				str(ev.get("species_id", "dratini")),
+				str(ev.get("zone_name", "Rota 2")),
+				"Um raro %s foi visto vagando por %s! Procure na grama alta desta regiao enquanto o avistamento estiver ativo." % [str(ev.get("species_name", "Dratini")), str(ev.get("zone_name", "Rota 2"))],
+				Color(0.28, 0.14, 0.42, 0.96),
+				Color(0.84, 0.54, 1.0),
+				false
+			))
+
+	if not shown_any:
+		var empty_p := PanelContainer.new()
+		empty_p.add_theme_stylebox_override("panel", _sb(Color(0.10, 0.18, 0.30, 0.92), Color(0.45, 0.72, 0.95), 10, 2))
+		var el := _lbl("Nenhum fenomeno especial reportado em Kanto no momento.\nContinue explorando novas areas e batalhando — novos surtos, shinys e raros podem surgir a qualquer hora!", 15, Color(0.88, 0.94, 1.0))
+		el.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_p.add_child(el)
+		cards.add_child(empty_p)
 
 
 func _build_event_card(badge: String, species_id: String, zone_name: String, desc: String, bg: Color, border: Color, is_shiny: bool) -> Control:
