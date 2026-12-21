@@ -69,8 +69,16 @@ func _box(bg: Color, border: Color, rad: int = 8, bw: int = 2, px: int = 12, py:
 func _build_layout() -> void:
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.05, 0.10, 0.20, 0.98)
+	bg.color = Color(0.05, 0.10, 0.20, 1.0)
 	add_child(bg)
+	if ResourceLoader.exists("res://assets/ui/psdk/worldmap_bg.png"):
+		var wb := TextureRect.new()
+		wb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		wb.texture = load("res://assets/ui/psdk/worldmap_bg.png")
+		wb.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		wb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		wb.stretch_mode = TextureRect.STRETCH_SCALE
+		add_child(wb)
 	if ResourceLoader.exists("res://assets/ui/psdk/worldmap_frame.png"):
 		var wf := TextureRect.new()
 		wf.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -80,25 +88,19 @@ func _build_layout() -> void:
 		wf.stretch_mode = TextureRect.STRETCH_SCALE
 		add_child(wf)
 
-	# Framed high-clarity Kanto Map container sized to fit cleanly inside worldmap_frame.png
-	var frame := PanelContainer.new()
-	frame.anchor_left = 0.165
-	frame.anchor_top = 0.13
-	frame.anchor_right = 0.835
-	frame.anchor_bottom = 0.845
-	frame.add_theme_stylebox_override("panel", _box(Color(0.06, 0.12, 0.22, 0.90), Color(0.95, 0.84, 0.34, 0.0), 4, 0, 2, 2))
-	add_child(frame)
-
+	# Kanto Map cleanly inside the official worldmap_frame.png inner window
 	map_rect = TextureRect.new()
-	map_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	map_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_rect.anchor_left = 0.165
+	map_rect.anchor_top = 0.195
+	map_rect.anchor_right = 0.835
+	map_rect.anchor_bottom = 0.845
 	map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	map_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	map_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	map_rect.texture = load("res://assets/ui/kanto_map.jpg")
 	map_rect.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_rect.gui_input.connect(_on_map_gui_input)
-	frame.add_child(map_rect)
+	add_child(map_rect)
 
 	# Red player current position pin
 	player_pin = ColorRect.new()
@@ -124,11 +126,11 @@ func _build_layout() -> void:
 		arrow_sprite.texture = load("res://assets/ui/arrow_map.png")
 	cursor_node.add_child(arrow_sprite)
 
-	# Small clean Top-Left Box showing ONLY the Area Name pointed by the Arrow!
+	# Clean Top-Left Area Name aligned inside the official frame header (no overlap with map!)
 	info_panel = PanelContainer.new()
-	info_panel.position = Vector2(14, 14)
-	info_panel.custom_minimum_size = Vector2(220, 38)
-	info_panel.add_theme_stylebox_override("panel", _box(Color(0.08, 0.12, 0.20, 0.94), Color(1.0, 0.86, 0.26), 8, 2, 12, 6))
+	info_panel.position = Vector2(18, 10)
+	info_panel.custom_minimum_size = Vector2(260, 32)
+	info_panel.add_theme_stylebox_override("panel", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 4, 2))
 	add_child(info_panel)
 
 	info_title = Label.new()
@@ -136,6 +138,8 @@ func _build_layout() -> void:
 		info_title.add_theme_font_override("font", ds_font)
 	info_title.add_theme_font_size_override("font_size", 18)
 	info_title.add_theme_color_override("font_color", Color(1.0, 0.94, 0.42))
+	info_title.add_theme_color_override("font_outline_color", Color(0.04, 0.07, 0.14))
+	info_title.add_theme_constant_override("outline_size", 3)
 	info_panel.add_child(info_title)
 
 	# Top-right Close button

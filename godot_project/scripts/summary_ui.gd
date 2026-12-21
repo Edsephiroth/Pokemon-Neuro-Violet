@@ -107,41 +107,48 @@ func _build_layout() -> void:
 		bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
 		add_child(bg_tex)
 
-	# Top SwSh header bar
+	# Official PSDK Party Header Bar (team/frameen.png + Back button only!)
 	var header := PanelContainer.new()
 	header.anchor_left = 0.0
 	header.anchor_top = 0.0
 	header.anchor_right = 1.0
-	header.anchor_bottom = 0.13
-	header.add_theme_stylebox_override("panel", _box(Color(0.06, 0.24, 0.42, 1.0), Color(0.45, 0.88, 1.0), 0, 2))
+	header.anchor_bottom = 0.12
+	if ResourceLoader.exists("res://assets/ui/psdk/party_header.png"):
+		var hsb := StyleBoxTexture.new()
+		hsb.texture = load("res://assets/ui/psdk/party_header.png")
+		hsb.content_margin_left = 12
+		hsb.content_margin_right = 12
+		hsb.content_margin_top = 5
+		hsb.content_margin_bottom = 5
+		header.add_theme_stylebox_override("panel", hsb)
+	else:
+		header.add_theme_stylebox_override("panel", _box(Color(0.06, 0.24, 0.42, 1.0), Color(0.45, 0.88, 1.0), 0, 2))
 	add_child(header)
 
 	var hrow := HBoxContainer.new()
 	header.add_child(hrow)
-	var title := _lbl("POKEMON — TIME & SUMARIO", 18, Color(0.98, 0.99, 1.0))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hrow.add_child(title)
 
 	var close_btn := Button.new()
-	close_btn.text = "Fechar [Esc]"
+	close_btn.text = "< Voltar [Esc]"
 	close_btn.focus_mode = Control.FOCUS_NONE
 	if ds_font:
 		close_btn.add_theme_font_override("font", ds_font)
 	close_btn.add_theme_font_size_override("font_size", 14)
-	close_btn.add_theme_stylebox_override("normal", _box(Color(0.84, 0.20, 0.28), Color(1, 1, 1, 0.9), 12, 1))
+	close_btn.add_theme_stylebox_override("normal", _box(Color(0.14, 0.18, 0.26), Color(1, 1, 1, 0.9), 10, 2))
+	close_btn.add_theme_color_override("font_color", Color(1, 1, 1))
 	close_btn.pressed.connect(func():
 		visible = false
 		closed.emit()
 	)
 	hrow.add_child(close_btn)
 
-	# Body split: SwSh White Pill Party list (left 40%) | Summary card (right 60%)
+	# Body split: Official Party list (left 40%) | Official PSDK Summary card (right 60%)
 	var body := HBoxContainer.new()
 	body.anchor_left = 0.02
-	body.anchor_top = 0.15
+	body.anchor_top = 0.14
 	body.anchor_right = 0.98
 	body.anchor_bottom = 0.97
-	body.add_theme_constant_override("separation", 8)
+	body.add_theme_constant_override("separation", 10)
 	add_child(body)
 
 	var left_scroll := ScrollContainer.new()
@@ -154,72 +161,101 @@ func _build_layout() -> void:
 	list_box.add_theme_constant_override("separation", 6)
 	left_scroll.add_child(list_box)
 
-	var right_panel := PanelContainer.new()
-	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_panel.size_flags_stretch_ratio = 0.60
-	right_panel.add_theme_stylebox_override("panel", _box(Color(0.98, 0.99, 1.0, 0.99), Color(0.10, 0.18, 0.28), 12, 3))
-	body.add_child(right_panel)
+	# Official PSDK Summary Card (graphics/interface/summary/memo.png)
+	var right_root := Control.new()
+	right_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_root.size_flags_stretch_ratio = 0.60
+	body.add_child(right_root)
 
-	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 4)
-	right_panel.add_child(rv)
+	var sum_bg := TextureRect.new()
+	sum_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if ResourceLoader.exists("res://assets/ui/psdk/summary_card.png"):
+		sum_bg.texture = load("res://assets/ui/psdk/summary_card.png")
+	sum_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sum_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sum_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	right_root.add_child(sum_bg)
 
-	var top_info := HBoxContainer.new()
-	top_info.add_theme_constant_override("separation", 8)
-	rv.add_child(top_info)
+	# Top-left dark header of summary_card.png: Name + Level
+	detail_title = _lbl("#001 Bulbasaur Nv.5", 12, Color(1, 1, 1))
+	detail_title.anchor_left = 0.025
+	detail_title.anchor_top = 0.018
+	detail_title.anchor_right = 0.320
+	detail_title.anchor_bottom = 0.112
+	detail_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	detail_title.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.14))
+	detail_title.add_theme_constant_override("outline_size", 2)
+	right_root.add_child(detail_title)
 
-	# Left half of card: Sprite + Types + Nature + Ability
-	var left_card := VBoxContainer.new()
-	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_card.size_flags_stretch_ratio = 0.44
-	top_info.add_child(left_card)
-
-	detail_title = _lbl("#001 Bulbasaur Nv.5", 16, Color(0.1, 0.14, 0.22))
-	left_card.add_child(detail_title)
-
-	detail_types = HBoxContainer.new()
-	detail_types.add_theme_constant_override("separation", 4)
-	left_card.add_child(detail_types)
-
+	# Top-left white square of summary_card.png: Large crisp Pokémon sprite (156x156)
 	detail_sprite = TextureRect.new()
-	detail_sprite.custom_minimum_size = Vector2(156, 156)
+	detail_sprite.anchor_left = 0.03
+	detail_sprite.anchor_top = 0.12
+	detail_sprite.anchor_right = 0.32
+	detail_sprite.anchor_bottom = 0.565
 	detail_sprite.pivot_offset = Vector2(78, 78)
 	detail_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	detail_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	detail_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	left_card.add_child(detail_sprite)
+	right_root.add_child(detail_sprite)
 
-	detail_nature = _lbl("Nature: Hardy", 15, Color(0.16, 0.24, 0.4))
-	left_card.add_child(detail_nature)
-
-	detail_ability = _lbl("Habilidade: Overgrow", 15, Color(0.16, 0.36, 0.22))
-	left_card.add_child(detail_ability)
-
-	detail_item = _lbl("Item: Nenhum", 14, Color(0.54, 0.28, 0.10))
-	left_card.add_child(detail_item)
-
-	# Right half of card: Stats (IV/EV) + EXP + Moves
+	# Top-right lined panel of summary_card.png: Types + Stats (IV/EV) + EXP
 	var right_card := VBoxContainer.new()
-	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_card.size_flags_stretch_ratio = 0.56
-	top_info.add_child(right_card)
+	right_card.anchor_left = 0.355
+	right_card.anchor_top = 0.09
+	right_card.anchor_right = 0.965
+	right_card.anchor_bottom = 0.60
+	right_card.add_theme_constant_override("separation", 4)
+	right_root.add_child(right_card)
 
-	detail_stats = _lbl("", 15, Color(0.12, 0.14, 0.2))
+	detail_types = HBoxContainer.new()
+	detail_types.add_theme_constant_override("separation", 5)
+	right_card.add_child(detail_types)
+
+	detail_stats = _lbl("", 14, Color(0.10, 0.14, 0.22))
 	right_card.add_child(detail_stats)
 
 	detail_exp = _lbl("", 14, Color(0.18, 0.42, 0.68))
 	right_card.add_child(detail_exp)
 
-	var sep := HSeparator.new()
-	right_card.add_child(sep)
+	# Bottom lined panel of summary_card.png: Nature, Ability, Item | Moves + Field HMs
+	var bot_row := HBoxContainer.new()
+	bot_row.anchor_left = 0.035
+	bot_row.anchor_top = 0.645
+	bot_row.anchor_right = 0.965
+	bot_row.anchor_bottom = 0.945
+	bot_row.add_theme_constant_override("separation", 12)
+	right_root.add_child(bot_row)
 
-	detail_moves = _lbl("", 14, Color(0.16, 0.18, 0.24))
+	var bot_left := VBoxContainer.new()
+	bot_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot_left.size_flags_stretch_ratio = 0.44
+	bot_left.add_theme_constant_override("separation", 4)
+	bot_row.add_child(bot_left)
+
+	detail_nature = _lbl("Nature: Hardy", 14, Color(0.14, 0.22, 0.40))
+	bot_left.add_child(detail_nature)
+
+	detail_ability = _lbl("Habilidade: Overgrow", 14, Color(0.14, 0.38, 0.22))
+	bot_left.add_child(detail_ability)
+
+	detail_item = _lbl("Item: Nenhum", 13, Color(0.54, 0.28, 0.10))
+	bot_left.add_child(detail_item)
+
+	var bot_right := VBoxContainer.new()
+	bot_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot_right.size_flags_stretch_ratio = 0.56
+	bot_right.add_theme_constant_override("separation", 4)
+	bot_row.add_child(bot_right)
+
+	detail_moves = _lbl("", 14, Color(0.12, 0.15, 0.22))
 	detail_moves.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right_card.add_child(detail_moves)
+	bot_right.add_child(detail_moves)
 
 	hm_bar_box = HBoxContainer.new()
 	hm_bar_box.add_theme_constant_override("separation", 6)
-	right_card.add_child(hm_bar_box)
+	bot_right.add_child(hm_bar_box)
 
 
 func open(p_party: Array, start_idx: int = 0, can_use_hm: bool = true) -> void:
@@ -260,14 +296,12 @@ func _refresh() -> void:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 
-		# Official PSDK Party Slot Graphic (131x56 proportional regions)
+		# Official PSDK Party Slot Graphic (131x56 proportional regions — no yellow tint!)
 		var slot_bg := TextureRect.new()
 		slot_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var slot_tex_path := "res://assets/ui/psdk/party_slot_sel.png" if is_sel else "res://assets/ui/psdk/party_slot_normal.png"
 		if ResourceLoader.exists(slot_tex_path):
 			slot_bg.texture = load(slot_tex_path)
-		if is_sel:
-			slot_bg.modulate = Color(1.0, 0.96, 0.72)
 		slot_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		slot_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		slot_bg.stretch_mode = TextureRect.STRETCH_SCALE

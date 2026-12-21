@@ -76,6 +76,7 @@ var world_events: Dictionary = {}
 var exp_share_on: bool = true
 var pokedex_seen: Dictionary = {}
 var pokedex_caught: Dictionary = {}
+var pokedex_shiny_caught: Dictionary = {}
 var in_battle: bool = false
 var in_summary: bool = false
 var in_menu: bool = false
@@ -665,7 +666,14 @@ func _open_pokedex() -> void:
 	in_pokedex = true
 	touch_dirs = {"up": false, "down": false, "left": false, "right": false}
 	touch_pad_root.visible = false
-	pokedex_ui.open(pokedex_seen, pokedex_caught)
+	for m in party:
+		if m != null and m.shiny:
+			pokedex_shiny_caught[m.dex_id] = true
+	for box in pc_boxes:
+		for bm in box:
+			if bm != null and bm.shiny:
+				pokedex_shiny_caught[bm.dex_id] = true
+	pokedex_ui.open(pokedex_seen, pokedex_caught, pokedex_shiny_caught)
 
 
 func _open_town_map() -> void:
