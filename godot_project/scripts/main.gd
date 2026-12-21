@@ -1263,6 +1263,20 @@ func _can_jump_ledge_down(from_cell: Vector2i) -> bool:
 
 
 func _spawn_grass_rustle(cell: Vector2i) -> void:
+	if ResourceLoader.exists("res://assets/particles/tall-grass.png"):
+		var sp := Sprite2D.new()
+		sp.texture = load("res://assets/particles/tall-grass.png")
+		sp.hframes = 4
+		sp.vframes = 1
+		sp.frame = 0
+		sp.scale = Vector2(2.0, 2.0)
+		sp.position = Vector2(cell.x * TILE_SIZE + 16, cell.y * TILE_SIZE + 16)
+		world_fx_layer.add_child(sp)
+		var tw := create_tween()
+		tw.tween_property(sp, "frame", 3, 0.28)
+		tw.tween_property(sp, "modulate:a", 0.0, 0.12)
+		tw.tween_callback(sp.queue_free)
+		return
 	var base := Vector2(cell.x * TILE_SIZE + 16, cell.y * TILE_SIZE + 22)
 	for i in range(5):
 		var leaf := ColorRect.new()

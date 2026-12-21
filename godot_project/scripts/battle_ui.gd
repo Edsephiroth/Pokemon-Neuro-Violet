@@ -178,7 +178,7 @@ func _build_layout() -> void:
 	arena.add_child(fx_layer)
 
 	anim_fx_sprite = TextureRect.new()
-	anim_fx_sprite.size = Vector2(148, 148)
+	anim_fx_sprite.size = Vector2(260, 260)
 	anim_fx_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	anim_fx_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	anim_fx_sprite.visible = false
@@ -734,7 +734,7 @@ func _play_spritesheet_fx(key: String, center: Vector2, tint: Color = Color(1, 1
 
 	for i in range(n_frames):
 		atlas.region = Rect2(i * fsize, 0, fsize, fsize)
-		await get_tree().create_timer(0.055).timeout
+		await get_tree().create_timer(0.068).timeout
 
 	anim_fx_sprite.visible = false
 
@@ -755,7 +755,10 @@ func _spawn_burst_particles(center: Vector2, color: Color, count: int = 10, spre
 
 
 func _play_shiny_sparkles(target_rect: TextureRect) -> void:
-	_spawn_burst_particles(_sprite_center(target_rect), Color(1.0, 0.92, 0.3), 14, 64.0)
+	if anim_manifest.has("shiny"):
+		_play_spritesheet_fx("shiny", _sprite_center(target_rect), Color(1.0, 0.96, 0.72))
+	else:
+		_spawn_burst_particles(_sprite_center(target_rect), Color(1.0, 0.92, 0.3), 14, 64.0)
 
 
 func _play_attack_anim(is_player_attacking: bool, m_sym: String, mdata: Dictionary) -> void:
