@@ -248,16 +248,24 @@ class KantoMapBuilder:
                 self.set_systemtag(x, y, SYSTAG_GRASS)
 
     def paint_flowers(self, x0: int, y0: int, w: int, h: int, style: str = "tulip") -> None:
-        """Paint flower patches onto Plant_A_1 using real 4-frame animated swaying flower tiles for ALL styles."""
+        """Paint complete, unclipped 4-frame animated swaying flower patches onto Plant_A_1."""
         for dy in range(h):
             for dx in range(w):
                 x, y = x0 + dx, y0 + dy
                 if not self.in_bounds(x, y):
                     continue
-                if style == "white" or style == "anim_white":
+                if style == "white" or style == "anim_white" or h < 2:
+                    # 5391 is a complete, self-contained 1x1 animated white flower tile
                     self.set_tile("Plant_A_1", x, y, self.gid("TECH-Animations.tsx", 5391))
                 else:
-                    lid = 5404 if (dx + dy) % 2 == 0 else 5399
+                    # Tulip beds in TECH-Animations are stacked top (5208/5203) -> mid (5306/5301) -> bottom (5404/5399)
+                    col_a = (dx % 2 == 0)
+                    if dy == 0:
+                        lid = 5208 if col_a else 5203
+                    elif dy == h - 1:
+                        lid = 5404 if col_a else 5399
+                    else:
+                        lid = 5306 if col_a else 5301
                     self.set_tile("Plant_A_1", x, y, self.gid("TECH-Animations.tsx", lid))
 
     def paint_water_rect(
@@ -314,13 +322,12 @@ class KantoMapBuilder:
                 self.set_tile("River_shore_1", x, y0 - 1, self.gid("TECH-Nature.tsx", lip))
 
     def paint_fence_h(self, x0: int, y: int, length: int) -> None:
-        """Paint a horizontal wooden rail fence using TECH-Assets.tsx."""
+        """Paint a clean horizontal wooden rail fence using TECH-Assets.tsx."""
         for dx in range(length):
             x = x0 + dx
             if not self.in_bounds(x, y):
                 continue
-            lid = 214 if dx == 0 else 215
-            self.set_tile("Furniture_A_1", x, y, self.gid("TECH-Assets.tsx", lid))
+            self.set_tile("Furniture_A_1", x, y, self.gid("TECH-Assets.tsx", 215))
             self.set_passage(x, y, PASSAGE_BLOCKED)
 
     def paint_ledge_down(self, x0: int, y: int, length: int) -> None:

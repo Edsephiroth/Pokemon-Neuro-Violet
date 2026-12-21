@@ -410,13 +410,13 @@ func _build_ui() -> void:
 	touch_pad_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_ui.add_child(touch_pad_root)
 
-	# D-Pad (bottom-left)
+	# D-Pad (bottom-left with safe-area margin)
 	var dpad := Control.new()
 	dpad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	dpad.offset_left = 14
-	dpad.offset_top = -146
-	dpad.offset_right = 146
-	dpad.offset_bottom = -14
+	dpad.offset_left = 22
+	dpad.offset_top = -154
+	dpad.offset_right = 154
+	dpad.offset_bottom = -22
 	touch_pad_root.add_child(dpad)
 
 	_add_dir_btn(dpad, "^", "up", Vector2(44, 0), Vector2(44, 44))

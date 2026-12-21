@@ -55,20 +55,11 @@ func _build_layout() -> void:
 	add_child(bg)
 
 	card_panel = PanelContainer.new()
-	card_panel.anchor_left = 0.08
-	card_panel.anchor_top = 0.08
-	card_panel.anchor_right = 0.92
-	card_panel.anchor_bottom = 0.92
-	if ResourceLoader.exists("res://assets/ui/psdk/tcard_bg.png"):
-		var tsb := StyleBoxTexture.new()
-		tsb.texture = load("res://assets/ui/psdk/tcard_bg.png")
-		tsb.content_margin_left = 20
-		tsb.content_margin_right = 20
-		tsb.content_margin_top = 16
-		tsb.content_margin_bottom = 16
-		card_panel.add_theme_stylebox_override("panel", tsb)
-	else:
-		card_panel.add_theme_stylebox_override("panel", _box(Color(0.96, 0.97, 0.99, 0.99), Color(0.86, 0.20, 0.28), 14, 4, 18, 14))
+	card_panel.anchor_left = 0.06
+	card_panel.anchor_top = 0.07
+	card_panel.anchor_right = 0.94
+	card_panel.anchor_bottom = 0.93
+	card_panel.add_theme_stylebox_override("panel", _box(Color(0.09, 0.15, 0.27, 0.99), Color(0.94, 0.78, 0.28), 14, 3, 20, 16))
 	add_child(card_panel)
 
 	var v := VBoxContainer.new()
