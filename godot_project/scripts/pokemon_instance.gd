@@ -188,6 +188,17 @@ func get_sprite_path(is_back: bool) -> String:
 	return "res://assets/battle/front/0001.png"
 
 
+func get_mini_icon_path() -> String:
+	if shiny:
+		var sp_path := "res://assets/pokeicon/%04ds.png" % dex_id
+		if ResourceLoader.exists(sp_path):
+			return sp_path
+	var p := "res://assets/pokeicon/%04d.png" % dex_id
+	if ResourceLoader.exists(p):
+		return p
+	return get_sprite_path(false)
+
+
 func get_exp_progress() -> float:
 	var sp: Dictionary = BattleDB.pokemon[species_id]
 	var et := int(sp["exp_type"])

@@ -21,6 +21,8 @@ var allow_field_hm: bool = true
 var ds_font: Font
 var cry_player: AudioStreamPlayer
 var bob_t: float = 0.0
+var icon_anim_t: float = 0.0
+var party_icon_anims: Array = []
 
 var list_box: VBoxContainer
 var detail_title: Label
@@ -47,11 +49,25 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not visible or detail_sprite == null:
+	if not visible:
 		return
-	bob_t += delta * 4.5
-	var s := 1.0 + sin(bob_t) * 0.03
-	detail_sprite.scale = Vector2(2.0 - s, s)
+	if detail_sprite != null:
+		bob_t += delta * 4.5
+		var s := 1.0 + sin(bob_t) * 0.03
+		detail_sprite.scale = Vector2(2.0 - s, s)
+	if not party_icon_anims.is_empty():
+		icon_anim_t += delta
+		for entry in party_icon_anims:
+			var at: AtlasTexture = entry["atlas"]
+			if at == null:
+				continue
+			var fainted: bool = bool(entry["fainted"])
+			if fainted:
+				at.region = Rect2(0, 0, 32, 32)
+			else:
+				var speed: float = 4.6 if bool(entry["selected"]) else 2.6
+				var frame_idx: int = int(floor(icon_anim_t * speed)) % 2
+				at.region = Rect2(frame_idx * 32, 0, 32, 32)
 
 
 func _box(bg: Color, border: Color, rad: int = 6, bw: int = 2) -> StyleBoxFlat:
@@ -166,8 +182,9 @@ func _build_layout() -> void:
 	left_card.add_child(detail_types)
 
 	detail_sprite = TextureRect.new()
-	detail_sprite.custom_minimum_size = Vector2(104, 104)
-	detail_sprite.pivot_offset = Vector2(52, 52)
+	detail_sprite.custom_minimum_size = Vector2(156, 156)
+	detail_sprite.pivot_offset = Vector2(78, 78)
+	detail_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	detail_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	detail_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	left_card.add_child(detail_sprite)
@@ -231,6 +248,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _refresh() -> void:
+	party_icon_anims.clear()
 	for c in list_box.get_children():
 		c.queue_free()
 
@@ -256,16 +274,26 @@ func _refresh() -> void:
 		slot_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(slot_bg)
 
-		# 1. Mini Pokémon Sprite centered inside the top-left white square cutout
+		# 1. Official 2-Frame Animated Mini Pokémon Icon (pokeicon 64x32 -> 32x32) centered in top-left cutout
 		var icon := TextureRect.new()
-		icon.anchor_left = 0.025
-		icon.anchor_top = 0.04
-		icon.anchor_right = 0.23
+		icon.anchor_left = 0.02
+		icon.anchor_top = 0.00
+		icon.anchor_right = 0.24
 		icon.anchor_bottom = 0.56
-		icon.texture = load(m.get_sprite_path(false))
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mini_path := m.get_mini_icon_path()
+		var mini_tex: Texture2D = load(mini_path) if ResourceLoader.exists(mini_path) else null
+		if mini_tex != null and mini_tex.get_width() >= 64 and mini_tex.get_height() == 32:
+			var at := AtlasTexture.new()
+			at.atlas = mini_tex
+			at.region = Rect2(0, 0, 32, 32)
+			icon.texture = at
+			party_icon_anims.append({"atlas": at, "selected": is_sel, "fainted": m.hp <= 0})
+		elif mini_tex != null:
+			icon.texture = mini_tex
 		card.add_child(icon)
 
 		# 2. Name + Gender + Shiny + Status inside the top dark slate band
@@ -320,10 +348,10 @@ func _refresh() -> void:
 
 		# 4. Level number next to the yellow "N." badge on the bottom-left
 		var lv_l := _lbl("%d" % m.level, 14, Color(1.0, 0.96, 0.70))
-		lv_l.anchor_left = 0.165
-		lv_l.anchor_top = 0.62
-		lv_l.anchor_right = 0.295
-		lv_l.anchor_bottom = 0.87
+		lv_l.anchor_left = 0.185
+		lv_l.anchor_top = 0.60
+		lv_l.anchor_right = 0.30
+		lv_l.anchor_bottom = 0.85
 		lv_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lv_l.add_theme_color_override("font_outline_color", Color(0.06, 0.09, 0.16))
 		lv_l.add_theme_constant_override("outline_size", 3)
