@@ -1270,25 +1270,27 @@ func _spawn_grass_rustle(cell: Vector2i) -> void:
 		sp.vframes = 1
 		sp.frame = 0
 		sp.scale = Vector2(2.0, 2.0)
+		sp.z_index = 6
 		sp.position = Vector2(cell.x * TILE_SIZE + 16, cell.y * TILE_SIZE + 16)
 		world_fx_layer.add_child(sp)
 		var tw := create_tween()
-		tw.tween_property(sp, "frame", 3, 0.28)
-		tw.tween_property(sp, "modulate:a", 0.0, 0.12)
+		tw.tween_property(sp, "frame", 3, 0.24)
+		tw.tween_property(sp, "modulate:a", 0.0, 0.14)
 		tw.tween_callback(sp.queue_free)
-		return
-	var base := Vector2(cell.x * TILE_SIZE + 16, cell.y * TILE_SIZE + 22)
-	for i in range(5):
-		var leaf := ColorRect.new()
-		leaf.size = Vector2(5, 5)
-		leaf.color = Color(0.24, 0.72, 0.34) if i % 2 == 0 else Color(0.45, 0.88, 0.42)
-		leaf.position = base + Vector2(randf_range(-8, 8), randf_range(-4, 4))
-		world_fx_layer.add_child(leaf)
-		var dest := leaf.position + Vector2(randf_range(-16, 16), randf_range(-18, -6))
-		var tw := create_tween().set_parallel(true)
-		tw.tween_property(leaf, "position", dest, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(leaf, "modulate:a", 0.0, 0.28)
-		tw.chain().tween_callback(leaf.queue_free)
+	if ResourceLoader.exists("res://assets/particles/herbe_x2.png"):
+		var lf := Sprite2D.new()
+		lf.texture = load("res://assets/particles/herbe_x2.png")
+		lf.hframes = 1
+		lf.vframes = 4
+		lf.frame = 0
+		lf.z_index = 7
+		lf.position = Vector2(cell.x * TILE_SIZE + 16, cell.y * TILE_SIZE + 12)
+		world_fx_layer.add_child(lf)
+		var ltw := create_tween()
+		ltw.tween_property(lf, "frame", 3, 0.28)
+		ltw.tween_property(lf, "position:y", lf.position.y - 10.0, 0.18)
+		ltw.tween_property(lf, "modulate:a", 0.0, 0.12)
+		ltw.tween_callback(lf.queue_free)
 
 
 func _process(delta: float) -> void:
@@ -1451,7 +1453,7 @@ func _trigger_wild_encounter() -> void:
 	await shut.finished
 
 	var wild_mon := _pick_wild_mon()
-	battle_ui.start_wild_battle(party, bag, wild_mon, exp_share_on)
+	battle_ui.start_wild_battle(party, bag, wild_mon, exp_share_on, pokedex_caught)
 
 	var open_sh := create_tween().set_parallel(true)
 	open_sh.tween_property(shutter_top, "anchor_bottom", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

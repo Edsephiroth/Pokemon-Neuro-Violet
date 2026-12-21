@@ -67,6 +67,10 @@ var party_overlay: Control
 var party_list_box: VBoxContainer
 
 
+var pokedex_caught_ref: Dictionary = {}
+var capture_flow_ui: CaptureFlowUI
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -74,6 +78,8 @@ func _ready() -> void:
 	ds_font = load("res://assets/fonts/PokemonDS.ttf")
 	_load_anim_manifest()
 	_build_layout()
+	capture_flow_ui = CaptureFlowUI.new()
+	add_child(capture_flow_ui)
 	visible = false
 
 
@@ -498,10 +504,11 @@ func _play_red_send_out() -> void:
 	animating = false
 
 
-func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInstance, p_exp_share: bool = false) -> void:
+func start_wild_battle(p_party: Array, p_bag: Dictionary, wild_mon: PokemonInstance, p_exp_share: bool = false, p_dex_caught: Dictionary = {}) -> void:
 	party = p_party
 	bag = p_bag
 	exp_share_on = p_exp_share
+	pokedex_caught_ref = p_dex_caught
 	pending_evos.clear()
 	enemy_mon = wild_mon
 	is_wild = true
@@ -627,93 +634,98 @@ func _sprite_center(rect: TextureRect) -> Vector2:
 
 
 func _resolve_move_anim(m_sym: String, m_type: String, m_cat: String, m_method: String, m_target: String) -> Dictionary:
-	var key := "tackle"
-	var tint := Color(1, 1, 1, 1)
+	# style: "contact" | "slash" | "bite" | "projectile" | "beam" | "strike" | "quake" | "self_buff" | "debuff" | "status"
 	var on_user := (m_target == "user" or m_target == "user_or_adjacent_ally")
+	var tint := Color(1, 1, 1, 1)
 
 	if m_cat == "status":
 		if m_sym == "thunder_wave" or m_sym == "stun_spore" or m_sym == "glare":
-			return {"key": "paralysis", "tint": Color(1, 1, 1), "on_user": false}
-		if m_sym == "aqua_ring":
-			return {"key": "aqua_ring", "tint": Color(1, 1, 1), "on_user": true}
-		if m_sym == "acid_armor":
-			return {"key": "acid_armor", "tint": Color(1, 1, 1), "on_user": true}
+			return {"style": "status", "key": "paralysis", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
 		if on_user:
-			return {"key": "stat_up", "tint": Color(1, 1, 1), "on_user": true}
-		elif m_method == "s_stat":
-			return {"key": "stat_down", "tint": Color(1, 1, 1), "on_user": false}
-		else:
-			return {"key": "status", "tint": BattleDB.get_type_color(m_type).lightened(0.2), "on_user": false}
+			return {"style": "self_buff", "key": "stat_up", "proj": "", "tint": Color(1, 1, 1), "on_user": true, "count": 1}
+		if m_method == "s_stat" or m_sym in ["growl", "leer", "tail_whip", "string_shot", "sand_attack", "screech", "smokescreen"]:
+			return {"style": "debuff", "key": "stat_down", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+		return {"style": "status", "key": "status_fx", "proj": "", "tint": BattleDB.get_type_color(m_type).lightened(0.25), "on_user": false, "count": 1}
 
-	# Specific iconic Pokémon move animations from graphics/animations/!
-	if "vine" in m_sym or "whip" in m_sym or "leech" in m_sym:
-		key = "vine_whip"
-	elif "bite" in m_sym or "crunch" in m_sym or "fang" in m_sym:
-		key = "bite"
-	elif "aqua_tail" in m_sym or "waterfall" in m_sym or "surf" in m_sym:
-		key = "aqua_tail"
-	elif "aerial_ace" in m_sym or "quick_attack" in m_sym or "extreme_speed" in m_sym:
-		key = "aerial_ace"
-	elif "air_slash" in m_sym or "gust" in m_sym or "wing" in m_sym:
-		key = "air_slash"
-	elif "acrobatics" in m_sym or "peck" in m_sym:
-		key = "acrobatics"
-	elif "avalanche" in m_sym or "blizzard" in m_sym:
-		key = "avalanche"
-	elif "astonish" in m_sym or "lick" in m_sym:
-		key = "astonish"
-	elif "assurance" in m_sym or "pursuit" in m_sym:
-		key = "assurance"
-	elif "explosion" in m_sym or "self_destruct" in m_sym:
-		key = "explosion"
-	elif "tackle" in m_sym or "pound" in m_sym or "headbutt" in m_sym or "take_down" in m_sym:
-		key = "tackle"
-	elif "slash" in m_sym or "claw" in m_sym or "cut" in m_sym or "scratch" in m_sym or "fury" in m_sym:
-		key = "slash"
-		tint = BattleDB.get_type_color(m_type).lightened(0.25)
-	elif "beam" in m_sym or "ray" in m_sym or "pulse" in m_sym or "cannon" in m_sym:
-		key = "beam"
-		tint = BattleDB.get_type_color(m_type).lightened(0.2)
-	elif "thunder" in m_sym and m_sym != "thunder_shock":
-		key = "thunder"
-	elif "ember" in m_sym or "flame" in m_sym or "fire" in m_sym:
-		key = "flame" if "thrower" in m_sym or "blast" in m_sym else "fire"
-	else:
-		match m_type:
-			"fire": key = "fire"
-			"water": key = "water"
-			"grass": key = "grass"
-			"electric": key = "electric"
-			"ice": key = "ice"
-			"ground", "rock": key = "earth"
-			"flying": key = "wind"
-			"psychic", "fairy":
-				key = "light"
-				tint = BattleDB.get_type_color(m_type).lightened(0.25)
-			"dark", "ghost":
-				key = "dark"
-				tint = Color(0.85, 0.72, 1.0) if m_type == "ghost" else Color(1, 1, 1)
-			"poison":
-				key = "acid_armor"
-				tint = Color(0.85, 0.40, 1.0)
-			"bug":
-				key = "impact"
-				tint = Color(0.68, 0.95, 0.35)
-			"fighting":
-				key = "impact"
-				tint = Color(1.0, 0.65, 0.45)
-			"steel":
-				key = "slash"
-				tint = Color(0.82, 0.88, 0.96)
-			"dragon":
-				key = "flame"
-				tint = Color(0.58, 0.48, 1.0)
-			_:
-				key = "tackle"
-	return {"key": key, "tint": tint, "on_user": false}
+	# 1. Bite / Fang moves -> chomping fangs on target
+	if "bite" in m_sym or "crunch" in m_sym or "fang" in m_sym:
+		var bt := Color(1, 1, 1)
+		if "fire" in m_sym: bt = Color(1.0, 0.55, 0.30)
+		elif "ice" in m_sym: bt = Color(0.65, 0.92, 1.0)
+		elif "thunder" in m_sym: bt = Color(1.0, 0.95, 0.40)
+		return {"style": "bite", "key": "bite", "proj": "", "tint": bt, "on_user": false, "count": 1}
+
+	# 2. Slash / Claw / Cut / Scratch moves -> diagonal blade slash
+	if "scratch" in m_sym or "slash" in m_sym or "claw" in m_sym or "cut" in m_sym or "fury" in m_sym or "aerial_ace" in m_sym or "x_scissor" in m_sym:
+		tint = Color(1, 1, 1) if m_type == "normal" else BattleDB.get_type_color(m_type).lightened(0.30)
+		return {"style": "slash", "key": "slash", "proj": "", "tint": tint, "on_user": false, "count": 1}
+
+	# 3. Contact lunge moves -> fast dash + clean golden impact starburst
+	if m_sym in ["tackle", "pound", "quick_attack", "take_down", "headbutt", "body_slam", "peck", "drill_peck", "double_edge", "mega_punch", "karate_chop", "slam", "wrap", "bind", "horn_attack", "extreme_speed", "mach_punch", "brick_break", "close_combat"]:
+		var hit_k := "impact_hit" if m_type == "fighting" else "tackle_hit"
+		tint = Color(1, 1, 1) if m_type == "normal" else BattleDB.get_type_color(m_type).lightened(0.25)
+		return {"style": "contact", "key": hit_k, "proj": "", "tint": tint, "on_user": false, "count": 1}
+
+	# 4. Fire projectile / blast / pillar moves
+	if m_type == "fire":
+		if "spin" in m_sym or "blast" in m_sym or "overheat" in m_sym:
+			return {"style": "projectile", "key": "fire_pillar", "proj": "fireball", "tint": Color(1, 1, 1), "on_user": false, "count": 2}
+		return {"style": "projectile", "key": "fire_burst", "proj": "fireball", "tint": Color(1, 1, 1), "on_user": false, "count": 3 if "thrower" in m_sym else 2}
+
+	# 5. Water jet / bubble / surf moves
+	if m_type == "water":
+		if "surf" in m_sym or "waterfall" in m_sym or "whirlpool" in m_sym:
+			return {"style": "strike", "key": "water_ripple", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+		return {"style": "projectile", "key": "water_ripple", "proj": "water_drop", "tint": Color(1, 1, 1), "on_user": false, "count": 3 if "pump" in m_sym or "gun" in m_sym else 2}
+
+	# 6. Grass vine / leaf / seed moves
+	if m_type == "grass":
+		if "vine" in m_sym or "whip" in m_sym:
+			return {"style": "projectile", "key": "grass_leaf", "proj": "grass_leaf", "tint": Color(0.85, 1.0, 0.85), "on_user": false, "count": 2}
+		return {"style": "projectile", "key": "grass_leaf", "proj": "grass_leaf", "tint": Color(1, 1, 1), "on_user": false, "count": 3}
+
+	# 7. Electric vertical lightning strikes
+	if m_type == "electric":
+		var ek := "thunder_strike" if ("thunder" in m_sym and m_sym != "thunder_shock") else "thunder_bolt"
+		return {"style": "strike", "key": ek, "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+
+	# 8. Ice beams & blizzards
+	if m_type == "ice":
+		if "blizzard" in m_sym or "avalanche" in m_sym:
+			return {"style": "strike", "key": "ice_burst", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+		return {"style": "projectile", "key": "ice_burst", "proj": "ice_burst", "tint": Color(1, 1, 1), "on_user": false, "count": 2}
+
+	# 9. Ground / Rock (Earthquake shakes the arena!)
+	if m_type == "ground" or m_type == "rock":
+		if "quake" in m_sym or "magnitude" in m_sym or "fissure" in m_sym:
+			return {"style": "quake", "key": "earth_rock", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+		return {"style": "projectile", "key": "earth_rock", "proj": "earth_rock", "tint": Color(1, 1, 1), "on_user": false, "count": 2}
+
+	# 10. Flying wind / gust / wing attacks
+	if m_type == "flying":
+		return {"style": "strike", "key": "wind_gust", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+
+	# 11. Psychic / Fairy / Beam moves
+	if m_type == "psychic" or m_type == "fairy" or "beam" in m_sym or "ray" in m_sym:
+		return {"style": "projectile", "key": "psychic_light", "proj": "psychic_light", "tint": BattleDB.get_type_color(m_type).lightened(0.25), "on_user": false, "count": 2}
+
+	# 12. Dark / Ghost / Poison
+	if m_type == "dark" or m_type == "ghost":
+		return {"style": "projectile", "key": "dark_burst", "proj": "dark_burst", "tint": Color(0.85, 0.70, 1.0) if m_type == "ghost" else Color(1, 1, 1), "on_user": false, "count": 2}
+	if m_type == "poison":
+		return {"style": "projectile", "key": "status_fx", "proj": "water_drop", "tint": Color(0.78, 0.32, 0.96), "on_user": false, "count": 2}
+
+	# 13. Explosion / Self-Destruct
+	if "explosion" in m_sym or "self_destruct" in m_sym:
+		return {"style": "quake", "key": "explosion", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
+
+	# Default physical vs special
+	if m_cat == "special":
+		return {"style": "projectile", "key": "psychic_light", "proj": "psychic_light", "tint": BattleDB.get_type_color(m_type).lightened(0.25), "on_user": false, "count": 2}
+	return {"style": "contact", "key": "tackle_hit", "proj": "", "tint": Color(1, 1, 1), "on_user": false, "count": 1}
 
 
-func _play_spritesheet_fx(key: String, center: Vector2, tint: Color = Color(1, 1, 1, 1)) -> void:
+func _play_spritesheet_fx(key: String, center: Vector2, tint: Color = Color(1, 1, 1, 1), frame_time: float = 0.068) -> void:
 	if not anim_manifest.has(key):
 		return
 	var info: Dictionary = anim_manifest[key]
@@ -734,9 +746,41 @@ func _play_spritesheet_fx(key: String, center: Vector2, tint: Color = Color(1, 1
 
 	for i in range(n_frames):
 		atlas.region = Rect2(i * fsize, 0, fsize, fsize)
-		await get_tree().create_timer(0.068).timeout
+		await get_tree().create_timer(frame_time).timeout
 
 	anim_fx_sprite.visible = false
+
+
+func _play_projectile_fx(key: String, start_pos: Vector2, end_pos: Vector2, tint: Color, count: int = 2) -> void:
+	if not anim_manifest.has(key):
+		return
+	var info: Dictionary = anim_manifest[key]
+	var fsize := int(info["size"])
+	if not anim_tex_cache.has(key):
+		anim_tex_cache[key] = load("res://assets/battle/anims/%s.png" % key)
+	var sheet: Texture2D = anim_tex_cache[key]
+	if sheet == null:
+		return
+
+	for shot in range(count):
+		var sp := TextureRect.new()
+		var at := AtlasTexture.new()
+		at.atlas = sheet
+		at.region = Rect2((shot % int(info["frames"])) * fsize, 0, fsize, fsize)
+		sp.texture = at
+		sp.size = Vector2(96, 96)
+		sp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sp.modulate = tint
+		sp.position = start_pos - sp.size * 0.5
+		fx_layer.add_child(sp)
+		var tw := create_tween()
+		tw.tween_property(sp, "position", end_pos - sp.size * 0.5, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(sp.queue_free)
+		if shot < count - 1:
+			await get_tree().create_timer(0.09).timeout
+		else:
+			await tw.finished
 
 
 func _spawn_burst_particles(center: Vector2, color: Color, count: int = 10, spread: float = 46.0) -> void:
@@ -756,7 +800,7 @@ func _spawn_burst_particles(center: Vector2, color: Color, count: int = 10, spre
 
 func _play_shiny_sparkles(target_rect: TextureRect) -> void:
 	if anim_manifest.has("shiny"):
-		_play_spritesheet_fx("shiny", _sprite_center(target_rect), Color(1.0, 0.96, 0.72))
+		_play_spritesheet_fx("shiny", _sprite_center(target_rect), Color(1.0, 0.96, 0.72), 0.06)
 	else:
 		_spawn_burst_particles(_sprite_center(target_rect), Color(1.0, 0.92, 0.3), 14, 64.0)
 
@@ -766,34 +810,56 @@ func _play_attack_anim(is_player_attacking: bool, m_sym: String, mdata: Dictiona
 	var atk_rect := player_sprite if is_player_attacking else enemy_sprite
 	var def_rect := enemy_sprite if is_player_attacking else player_sprite
 	var fx := _resolve_move_anim(m_sym, str(mdata["type"]), str(mdata["category"]), str(mdata.get("method", "")), str(mdata.get("target", "")))
+	var style: String = str(fx["style"])
+	var atk_center := _sprite_center(atk_rect)
+	var def_center := _sprite_center(def_rect)
 
-	var orig_pos := atk_rect.position
-	var lunge := Vector2(22, -10) if is_player_attacking else Vector2(-22, 10)
-	if not bool(fx["on_user"]):
-		var tw := create_tween()
-		tw.tween_property(atk_rect, "position", orig_pos + lunge, 0.10)
-		tw.tween_property(atk_rect, "position", orig_pos, 0.10)
-		await tw.finished
-
-	var target_rect := atk_rect if bool(fx["on_user"]) else def_rect
 	var atk_bg: TextureRect = arena.get_node_or_null("AtkBgOverlay")
 	var m_type_str := str(mdata.get("type", "normal"))
 	if atk_bg != null and m_type_str != "normal" and int(mdata.get("power", 0)) >= 40:
 		var tc := BattleDB.get_type_color(m_type_str)
 		atk_bg.modulate = Color(tc.r, tc.g, tc.b, 0.0)
 		var bg_in := create_tween()
-		bg_in.tween_property(atk_bg, "modulate:a", 0.55, 0.12)
-	await _play_spritesheet_fx(str(fx["key"]), _sprite_center(target_rect), fx["tint"])
+		bg_in.tween_property(atk_bg, "modulate:a", 0.48, 0.12)
+
+	# 1. Attacker choreography depending on move style!
+	var orig_pos := atk_rect.position
+	if style == "contact" or style == "slash" or style == "bite":
+		var lunge := Vector2(36, -16) if is_player_attacking else Vector2(-36, 16)
+		var tw := create_tween()
+		tw.tween_property(atk_rect, "position", orig_pos + lunge, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(atk_rect, "position", orig_pos, 0.12)
+		await tw.finished
+	elif style == "projectile":
+		# Slight recoil hop + launch real projectile stream from attacker -> defender!
+		var hop := create_tween()
+		hop.tween_property(atk_rect, "position", orig_pos + (Vector2(10, -6) if is_player_attacking else Vector2(-10, 6)), 0.08)
+		hop.tween_property(atk_rect, "position", orig_pos, 0.08)
+		await _play_projectile_fx(str(fx["proj"]), atk_center, def_center, fx["tint"], int(fx["count"]))
+	elif style == "quake":
+		# Screen shake for Earthquake / Explosion!
+		var a_orig := arena.position
+		var qtw := create_tween()
+		for _s in range(4):
+			qtw.tween_property(arena, "position", a_orig + Vector2(8, -5), 0.04)
+			qtw.tween_property(arena, "position", a_orig + Vector2(-8, 5), 0.04)
+		qtw.tween_property(arena, "position", a_orig, 0.04)
+
+	# 2. Clean, unmixed impact / status spritesheet on target (or user for self-buffs)!
+	var target_rect := atk_rect if bool(fx["on_user"]) else def_rect
+	await _play_spritesheet_fx(str(fx["key"]), _sprite_center(target_rect), fx["tint"], 0.072)
+
 	if atk_bg != null and atk_bg.modulate.a > 0.01:
 		var bg_out := create_tween()
 		bg_out.tween_property(atk_bg, "modulate:a", 0.0, 0.16)
 
-	if not bool(fx["on_user"]):
+	# 3. Defender hit flash & shake
+	if not bool(fx["on_user"]) and style != "debuff" and style != "status":
 		var def_orig := def_rect.position
 		var hit_tw := create_tween()
-		hit_tw.tween_property(def_rect, "modulate", Color(1.5, 0.7, 0.7, 1.0), 0.06)
-		hit_tw.tween_property(def_rect, "position", def_orig + Vector2(6, 0), 0.04)
-		hit_tw.tween_property(def_rect, "position", def_orig - Vector2(6, 0), 0.04)
+		hit_tw.tween_property(def_rect, "modulate", Color(1.6, 0.65, 0.65, 1.0), 0.06)
+		hit_tw.tween_property(def_rect, "position", def_orig + Vector2(8, 0), 0.04)
+		hit_tw.tween_property(def_rect, "position", def_orig - Vector2(8, 0), 0.04)
 		hit_tw.tween_property(def_rect, "position", def_orig, 0.04)
 		hit_tw.tween_property(def_rect, "modulate", Color(1, 1, 1, 1), 0.07)
 		await hit_tw.finished
@@ -1267,13 +1333,17 @@ func _use_item(item_sym: String) -> void:
 		msg_label.text = "Voce lancou uma %s!" % str(res["ball_name"])
 		await _play_pokeball_anim(item_sym, int(res["shakes"]), bool(res["caught"]))
 		if bool(res["caught"]):
+			var is_first_time: bool = not pokedex_caught_ref.has(enemy_mon.dex_id)
 			pokedex_updated.emit(enemy_mon.dex_id, true)
-			logs.append("Capturou! %s foi registrado na Pokedex!" % enemy_mon.nickname)
+			await _show_timed_msg("Capturou! %s foi pego!" % enemy_mon.nickname, 0.85)
+			capture_flow_ui.start_capture_flow(enemy_mon, is_first_time)
+			await capture_flow_ui.completed
 			if party.size() < 6:
 				party.append(enemy_mon)
+				logs.append("%s entrou na sua Party!" % enemy_mon.nickname)
 			else:
 				sent_to_pc.emit(enemy_mon)
-				logs.append("(Time cheio — %s foi enviado para a Box do PC!)" % enemy_mon.nickname)
+				logs.append("(Party cheia — %s foi enviado para a Box do PC!)" % enemy_mon.nickname)
 			_queue_messages(logs, func(): _end_battle("caught"))
 			return
 		else:

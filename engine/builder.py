@@ -227,35 +227,25 @@ class KantoMapBuilder:
             self.set_tile("Path_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
 
     def paint_tall_grass(self, x0: int, y0: int, w: int, h: int) -> None:
-        """Paint a wild Pokemon tall grass patch with borders and SYSTAG_GRASS."""
+        """Paint lush leafy tall grass patches (TECH-Nature 250..397) with exact 1:1 tile hitbox."""
         for dy in range(h):
             for dx in range(w):
                 x, y = x0 + dx, y0 + dy
                 if not self.in_bounds(x, y):
                     continue
-                if dy == h - 1 and dx == 0:
-                    lid = 163
-                elif dy == h - 1 and dx == w - 1:
-                    lid = 165
+                if dy == 0:
+                    lid = 250 if dx == 0 else (253 if dx == w - 1 else (251 if dx % 2 == 1 else 252))
                 elif dy == h - 1:
-                    lid = 164
-                elif dx == 0:
-                    lid = 115
-                elif dx == w - 1:
-                    lid = 117
+                    lid = 394 if dx == 0 else (397 if dx == w - 1 else (395 if dx % 2 == 1 else 396))
                 else:
-                    lid = 116
+                    if dx == 0:
+                        lid = 298 if dy % 2 == 1 else 346
+                    elif dx == w - 1:
+                        lid = 301 if dy % 2 == 1 else 349
+                    else:
+                        lid = 254 if (dx + dy) % 2 == 0 else 255
                 self.set_tile("Tall_grass_A_1", x, y, self.gid("TECH-Nature.tsx", lid))
-                # Shrink tall grass hitbox slightly so bottom visual lip never triggers outside the grass
-                is_inner_y = (dy < h - 1) if h >= 3 else True
-                is_inner_x = (dx > 0 and dx < w - 1) if w >= 5 else True
-                if is_inner_y and is_inner_x:
-                    self.set_systemtag(x, y, SYSTAG_GRASS)
-                # Top lip above top row
-                if dy == 0 and self.in_bounds(x, y - 1):
-                    top_lid = 67 if dx == 0 else (69 if dx == w - 1 else 68)
-                    if self.get_tile("Tall_grass_2", x, y - 1) == 0:
-                        self.set_tile("Tall_grass_2", x, y - 1, self.gid("TECH-Nature.tsx", top_lid))
+                self.set_systemtag(x, y, SYSTAG_GRASS)
 
     def paint_flowers(self, x0: int, y0: int, w: int, h: int, style: str = "tulip") -> None:
         """Paint flower patches onto Plant_A_1 using real 4-frame animated swaying flower tiles for ALL styles."""
