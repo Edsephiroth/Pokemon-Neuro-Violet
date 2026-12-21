@@ -82,6 +82,14 @@ func _build_layout() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.08, 0.64, 0.88, 0.98)
 	add_child(bg)
+	if ResourceLoader.exists("res://assets/ui/psdk/party_bg.png"):
+		var bg_tex := TextureRect.new()
+		bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg_tex.texture = load("res://assets/ui/psdk/party_bg.png")
+		bg_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
+		add_child(bg_tex)
 
 	# Top SwSh header bar
 	var header := PanelContainer.new()

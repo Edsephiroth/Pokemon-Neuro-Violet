@@ -69,6 +69,8 @@ var party_list_box: VBoxContainer
 
 var pokedex_caught_ref: Dictionary = {}
 var capture_flow_ui: CaptureFlowUI
+var enemy_caught_icon: TextureRect
+var party_balls_row: HBoxContainer
 
 
 func _ready() -> void:
@@ -90,6 +92,16 @@ func _load_anim_manifest() -> void:
 		if parsed is Dictionary:
 			anim_manifest = parsed
 		f.close()
+
+
+func _tex_box(tex_path: String, ml: int = 16, mr: int = 16, mt: int = 8, mb: int = 8) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = load(tex_path)
+	sb.content_margin_left = ml
+	sb.content_margin_right = mr
+	sb.content_margin_top = mt
+	sb.content_margin_bottom = mb
+	return sb
 
 
 func _make_pill(bg: Color, border: Color, rad: int = 16, bw: int = 2, px: int = 12, py: int = 5) -> StyleBoxFlat:
@@ -143,6 +155,43 @@ func _build_layout() -> void:
 	atk_bg.modulate = Color(1, 1, 1, 0.0)
 	atk_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	arena.add_child(atk_bg)
+
+	# Official PSDK Battle Grounds (graphics/battlebacks/ground_1.png & ground_1_back.png) + Shadows!
+	var enemy_ground := TextureRect.new()
+	enemy_ground.anchor_left = 0.50
+	enemy_ground.anchor_top = 0.34
+	enemy_ground.anchor_right = 0.98
+	enemy_ground.anchor_bottom = 0.58
+	enemy_ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	enemy_ground.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	enemy_ground.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if ResourceLoader.exists("res://assets/ui/psdk/ground_1.png"):
+		enemy_ground.texture = load("res://assets/ui/psdk/ground_1.png")
+	arena.add_child(enemy_ground)
+
+	var enemy_shadow := TextureRect.new()
+	enemy_shadow.anchor_left = 0.62
+	enemy_shadow.anchor_top = 0.43
+	enemy_shadow.anchor_right = 0.86
+	enemy_shadow.anchor_bottom = 0.52
+	enemy_shadow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	enemy_shadow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	enemy_shadow.modulate = Color(1, 1, 1, 0.72)
+	if ResourceLoader.exists("res://assets/ui/psdk/battle_shadow.png"):
+		enemy_shadow.texture = load("res://assets/ui/psdk/battle_shadow.png")
+	arena.add_child(enemy_shadow)
+
+	var player_ground := TextureRect.new()
+	player_ground.anchor_left = -0.06
+	player_ground.anchor_top = 0.62
+	player_ground.anchor_right = 0.56
+	player_ground.anchor_bottom = 0.84
+	player_ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	player_ground.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	player_ground.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if ResourceLoader.exists("res://assets/ui/psdk/ground_1_back.png"):
+		player_ground.texture = load("res://assets/ui/psdk/ground_1_back.png")
+	arena.add_child(player_ground)
 
 	# Large Enemy Pokemon Sprite (upper-right)
 	enemy_sprite = TextureRect.new()
@@ -199,16 +248,19 @@ func _build_layout() -> void:
 	fx_layer.add_child(ball_sprite)
 
 	# --------------------------------------------------------------
-	# Inverted SwSh Enemy HUD Plate (TOP-LEFT, clean white angled)
+	# Official PSDK Enemy Battle Bar (graphics/interface/battle/battlebar_enemy.png)
 	# --------------------------------------------------------------
 	enemy_card = PanelContainer.new()
 	enemy_card.anchor_left = 0.02
 	enemy_card.anchor_top = 0.04
 	enemy_card.anchor_right = 0.44
-	enemy_card.anchor_bottom = 0.20
-	var e_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
-	e_sb.skew = Vector2(-0.16, 0.0)
-	enemy_card.add_theme_stylebox_override("panel", e_sb)
+	enemy_card.anchor_bottom = 0.21
+	if ResourceLoader.exists("res://assets/ui/psdk/battlebar_enemy.png"):
+		enemy_card.add_theme_stylebox_override("panel", _tex_box("res://assets/ui/psdk/battlebar_enemy.png", 18, 22, 8, 8))
+	else:
+		var e_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
+		e_sb.skew = Vector2(-0.16, 0.0)
+		enemy_card.add_theme_stylebox_override("panel", e_sb)
 	arena.add_child(enemy_card)
 
 	var ev := VBoxContainer.new()
@@ -218,11 +270,25 @@ func _build_layout() -> void:
 	var e_top := HBoxContainer.new()
 	e_top.add_theme_constant_override("separation", 4)
 	ev.add_child(e_top)
-	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 18, Color(0.10, 0.12, 0.16))
+
+	enemy_caught_icon = TextureRect.new()
+	enemy_caught_icon.custom_minimum_size = Vector2(18, 18)
+	enemy_caught_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	enemy_caught_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	enemy_caught_icon.visible = false
+	if ResourceLoader.exists("res://assets/ui/psdk/ball_caught.png"):
+		enemy_caught_icon.texture = load("res://assets/ui/psdk/ball_caught.png")
+	e_top.add_child(enemy_caught_icon)
+
+	enemy_name_lbl = _ds_label("Pidgey  Nv.3", 18, Color(0.98, 0.99, 1.0))
+	enemy_name_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	enemy_name_lbl.add_theme_constant_override("outline_size", 3)
 	enemy_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e_top.add_child(enemy_name_lbl)
 
-	enemy_gender_lbl = _ds_label("", 18, Color(0.22, 0.56, 0.96))
+	enemy_gender_lbl = _ds_label("", 18, Color(0.45, 0.78, 1.0))
+	enemy_gender_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	enemy_gender_lbl.add_theme_constant_override("outline_size", 3)
 	e_top.add_child(enemy_gender_lbl)
 
 	enemy_status_pill = PanelContainer.new()
@@ -238,30 +304,37 @@ func _build_layout() -> void:
 	ev.add_child(enemy_hp_bar)
 
 	# --------------------------------------------------------------
-	# Inverted SwSh Player HUD Plate (MID-RIGHT, cleanly above bottom bar)
+	# Official PSDK Player Battle Bar (graphics/interface/battle/battlebar_actor.png)
 	# --------------------------------------------------------------
 	player_card = PanelContainer.new()
 	player_card.anchor_left = 0.54
-	player_card.anchor_top = 0.52
+	player_card.anchor_top = 0.50
 	player_card.anchor_right = 0.98
 	player_card.anchor_bottom = 0.72
-	var p_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
-	p_sb.skew = Vector2(-0.14, 0.0)
-	player_card.add_theme_stylebox_override("panel", p_sb)
+	if ResourceLoader.exists("res://assets/ui/psdk/battlebar_actor.png"):
+		player_card.add_theme_stylebox_override("panel", _tex_box("res://assets/ui/psdk/battlebar_actor.png", 24, 18, 8, 8))
+	else:
+		var p_sb := _make_pill(Color(0.98, 0.99, 1.0, 0.96), Color(0.14, 0.16, 0.22, 0.9), 4, 2, 12, 4)
+		p_sb.skew = Vector2(-0.14, 0.0)
+		player_card.add_theme_stylebox_override("panel", p_sb)
 	arena.add_child(player_card)
 
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 3)
+	pv.add_theme_constant_override("separation", 2)
 	player_card.add_child(pv)
 
 	var p_top := HBoxContainer.new()
 	p_top.add_theme_constant_override("separation", 4)
 	pv.add_child(p_top)
-	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 18, Color(0.10, 0.12, 0.16))
+	player_name_lbl = _ds_label("Bulbasaur  Nv.5", 18, Color(0.98, 0.99, 1.0))
+	player_name_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	player_name_lbl.add_theme_constant_override("outline_size", 3)
 	player_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_top.add_child(player_name_lbl)
 
-	player_gender_lbl = _ds_label("", 18, Color(0.22, 0.56, 0.96))
+	player_gender_lbl = _ds_label("", 18, Color(0.45, 0.78, 1.0))
+	player_gender_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	player_gender_lbl.add_theme_constant_override("outline_size", 3)
 	p_top.add_child(player_gender_lbl)
 
 	cry_player = AudioStreamPlayer.new()
@@ -284,8 +357,14 @@ func _build_layout() -> void:
 	p_bot.add_theme_constant_override("separation", 8)
 	pv.add_child(p_bot)
 
-	player_hp_lbl = _ds_label("20/20", 16, Color(0.12, 0.14, 0.18))
+	player_hp_lbl = _ds_label("20/20", 16, Color(0.98, 0.99, 1.0))
+	player_hp_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14))
+	player_hp_lbl.add_theme_constant_override("outline_size", 3)
 	p_bot.add_child(player_hp_lbl)
+
+	party_balls_row = HBoxContainer.new()
+	party_balls_row.add_theme_constant_override("separation", 3)
+	p_bot.add_child(party_balls_row)
 
 	player_exp_bar = ProgressBar.new()
 	player_exp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -313,7 +392,7 @@ func _build_layout() -> void:
 	arena.add_child(menu_box)
 
 	# --------------------------------------------------------------
-	# Sword & Shield Dark Translucent Dialogue Banner (BOTTOM-LEFT/WIDE)
+	# Official PSDK Battle Message Box (graphics/interface/battle/message_box.png)
 	# --------------------------------------------------------------
 	msg_panel = PanelContainer.new()
 	msg_panel.anchor_left = 0.02
@@ -322,7 +401,10 @@ func _build_layout() -> void:
 	msg_panel.anchor_bottom = 0.98
 	msg_panel.visible = false
 	msg_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	msg_panel.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.10, 0.15, 0.92), Color(0.92, 0.94, 0.98, 0.9), 8, 2, 16, 8))
+	if ResourceLoader.exists("res://assets/ui/psdk/battle_msg_box.png"):
+		msg_panel.add_theme_stylebox_override("panel", _tex_box("res://assets/ui/psdk/battle_msg_box.png", 26, 26, 14, 10))
+	else:
+		msg_panel.add_theme_stylebox_override("panel", _make_pill(Color(0.08, 0.10, 0.15, 0.92), Color(0.92, 0.94, 0.98, 0.9), 8, 2, 16, 8))
 	msg_panel.gui_input.connect(func(ev_in: InputEvent):
 		if (ev_in is InputEventMouseButton and ev_in.pressed) or (ev_in is InputEventScreenTouch and ev_in.pressed):
 			_advance_message()
@@ -571,6 +653,8 @@ func _refresh_hud(animate_bars: bool = true) -> void:
 
 	var e_shiny := " ★" if enemy_mon.shiny else ""
 	enemy_name_lbl.text = "%s%s   Nv.%d" % [enemy_mon.nickname, e_shiny, enemy_mon.level]
+	if enemy_caught_icon != null:
+		enemy_caught_icon.visible = pokedex_caught_ref.has(enemy_mon.dex_id)
 	enemy_gender_lbl.text = enemy_mon.get_gender_symbol()
 	enemy_gender_lbl.visible = (enemy_gender_lbl.text != "")
 	enemy_gender_lbl.add_theme_color_override("font_color", enemy_mon.get_gender_color())
@@ -585,6 +669,27 @@ func _refresh_hud(animate_bars: bool = true) -> void:
 	_update_status_pill(player_status_pill, player_status_lbl, player_mon.get_display_status())
 	_update_hp_bar(player_hp_bar, player_mon.hp, player_mon.max_hp, animate_bars)
 	player_hp_lbl.text = "%d/%d" % [player_mon.hp, player_mon.max_hp]
+
+	if party_balls_row != null:
+		for c in party_balls_row.get_children():
+			c.queue_free()
+		for i in range(6):
+			var bi := TextureRect.new()
+			bi.custom_minimum_size = Vector2(14, 14)
+			bi.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			bi.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			var bpath := "res://assets/ui/psdk/ball_null.png"
+			if i < party.size():
+				var pm: PokemonInstance = party[i]
+				if pm.is_fainted():
+					bpath = "res://assets/ui/psdk/ball_dead.png"
+				elif pm.status != "":
+					bpath = "res://assets/ui/psdk/ball_sick.png"
+				else:
+					bpath = "res://assets/ui/psdk/ball_normal.png"
+			if ResourceLoader.exists(bpath):
+				bi.texture = load(bpath)
+			party_balls_row.add_child(bi)
 
 	var target_exp := player_mon.get_exp_progress() * 100.0
 	if animate_bars:

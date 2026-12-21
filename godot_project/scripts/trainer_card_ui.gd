@@ -43,6 +43,8 @@ func _lbl(txt: String, sz: int, col: Color) -> Label:
 		l.add_theme_font_override("font", ds_font)
 	l.add_theme_font_size_override("font_size", sz)
 	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0.04, 0.07, 0.14))
+	l.add_theme_constant_override("outline_size", 3)
 	return l
 
 
@@ -57,7 +59,16 @@ func _build_layout() -> void:
 	card_panel.anchor_top = 0.08
 	card_panel.anchor_right = 0.92
 	card_panel.anchor_bottom = 0.92
-	card_panel.add_theme_stylebox_override("panel", _box(Color(0.96, 0.97, 0.99, 0.99), Color(0.86, 0.20, 0.28), 14, 4, 18, 14))
+	if ResourceLoader.exists("res://assets/ui/psdk/tcard_bg.png"):
+		var tsb := StyleBoxTexture.new()
+		tsb.texture = load("res://assets/ui/psdk/tcard_bg.png")
+		tsb.content_margin_left = 20
+		tsb.content_margin_right = 20
+		tsb.content_margin_top = 16
+		tsb.content_margin_bottom = 16
+		card_panel.add_theme_stylebox_override("panel", tsb)
+	else:
+		card_panel.add_theme_stylebox_override("panel", _box(Color(0.96, 0.97, 0.99, 0.99), Color(0.86, 0.20, 0.28), 14, 4, 18, 14))
 	add_child(card_panel)
 
 	var v := VBoxContainer.new()
@@ -67,7 +78,7 @@ func _build_layout() -> void:
 	# Header
 	var head := HBoxContainer.new()
 	v.add_child(head)
-	var title := _lbl("CARTAO DE TREINADOR — KANTO", 22, Color(0.82, 0.16, 0.24))
+	var title := _lbl("CARTAO DE TREINADOR — KANTO", 22, Color(1.0, 0.92, 0.45))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 
@@ -101,16 +112,16 @@ func _build_layout() -> void:
 	info.add_theme_constant_override("separation", 8)
 	mid.add_child(info)
 
-	name_lbl = _lbl("Treinador: Red   |   ID Nº 00151", 20, Color(0.10, 0.14, 0.22))
+	name_lbl = _lbl("Treinador: Red   |   ID Nº 00151", 20, Color(0.98, 0.99, 1.0))
 	info.add_child(name_lbl)
 
-	money_lbl = _lbl("Dinheiro: $ 3.000", 18, Color(0.14, 0.48, 0.24))
+	money_lbl = _lbl("Dinheiro: $ 3.000", 18, Color(0.45, 0.98, 0.65))
 	info.add_child(money_lbl)
 
-	dex_lbl = _lbl("Pokedex: 3 Capturados  |  3 Vistos", 18, Color(0.18, 0.36, 0.72))
+	dex_lbl = _lbl("Pokedex: 3 Capturados  |  3 Vistos", 18, Color(0.55, 0.88, 1.0))
 	info.add_child(dex_lbl)
 
-	date_lbl = _lbl("Inicio da Aventura: --/--/----", 17, Color(0.30, 0.34, 0.42))
+	date_lbl = _lbl("Inicio da Aventura: --/--/----", 17, Color(0.90, 0.94, 1.0))
 	info.add_child(date_lbl)
 
 	var photo_frame := PanelContainer.new()
@@ -127,7 +138,7 @@ func _build_layout() -> void:
 
 	v.add_child(HSeparator.new())
 
-	v.add_child(_lbl("INSIGNIAS DE KANTO (0/8):", 17, Color(0.14, 0.18, 0.26)))
+	v.add_child(_lbl("INSIGNIAS DE KANTO (0/8):", 17, Color(1.0, 0.94, 0.62)))
 
 	badges_grid = GridContainer.new()
 	badges_grid.columns = 8
@@ -171,7 +182,7 @@ func open(trainer_name: String, money: int, start_date: String, seen_count: int,
 		ic.modulate = Color(1, 1, 1, 1) if earned else Color(0.25, 0.28, 0.34, 0.35)
 		badge_box.add_child(ic)
 
-		var bl := _lbl(BADGE_NAMES[i], 12, Color(0.18, 0.22, 0.30))
+		var bl := _lbl(BADGE_NAMES[i], 12, Color(0.96, 0.98, 1.0))
 		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		slot.add_child(bl)
 

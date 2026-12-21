@@ -529,13 +529,29 @@ func _render_pokemon_storage() -> void:
 		var hint_bar := _lbl("Selecione um Pokemon da Box para colocar na Party, ou da Party para depositar/trocar.", 13, Color(0.75, 0.88, 1.0))
 		act.add_child(hint_bar)
 
+	var grid_wrap := PanelContainer.new()
+	grid_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var wp_path := "res://assets/ui/psdk/pc_box_%d.png" % (current_box + 1)
+	if ResourceLoader.exists(wp_path):
+		var wsb := StyleBoxTexture.new()
+		wsb.texture = load(wp_path)
+		wsb.content_margin_left = 6
+		wsb.content_margin_right = 6
+		wsb.content_margin_top = 6
+		wsb.content_margin_bottom = 6
+		grid_wrap.add_theme_stylebox_override("panel", wsb)
+	else:
+		grid_wrap.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.12, 0.22, 0.92), Color(0.28, 0.56, 0.80), 6, 1))
+	rv.add_child(grid_wrap)
+
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 5)
 	grid.add_theme_constant_override("v_separation", 5)
-	rv.add_child(grid)
+	grid_wrap.add_child(grid)
 
 	for s in range(BOX_CAPACITY):
 		var mon = box_arr[s] if s < box_arr.size() else null
@@ -546,8 +562,8 @@ func _render_pokemon_storage() -> void:
 		slot_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		slot_btn.custom_minimum_size = Vector2(44, 38)
 		slot_btn.add_theme_stylebox_override("normal", _sb(
-			Color(0.24, 0.46, 0.72) if is_sel else (Color(0.11, 0.22, 0.35) if mon != null else Color(0.07, 0.12, 0.20)),
-			Color(1.0, 0.92, 0.40) if is_sel else Color(0.26, 0.46, 0.68), 6, 2
+			Color(0.24, 0.48, 0.78, 0.88) if is_sel else (Color(0.08, 0.18, 0.30, 0.68) if mon != null else Color(0.05, 0.10, 0.18, 0.28)),
+			Color(1.0, 0.92, 0.40) if is_sel else Color(0.85, 0.92, 1.0, 0.45), 6, 2
 		))
 
 		if mon != null:

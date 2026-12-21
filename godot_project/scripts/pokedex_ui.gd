@@ -76,11 +76,19 @@ func _lbl(txt: String, sz: int, col: Color) -> Label:
 
 
 func _build_layout() -> void:
-	# Official Pokédex Red/Crimson Shell
+	# Official PSDK Pokédex Background
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.76, 0.14, 0.20, 0.99)
 	add_child(bg)
+	if ResourceLoader.exists("res://assets/ui/psdk/pokedex_bg.png"):
+		var bg_tex := TextureRect.new()
+		bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg_tex.texture = load("res://assets/ui/psdk/pokedex_bg.png")
+		bg_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
+		add_child(bg_tex)
 
 	# Top Header Bar
 	var header := PanelContainer.new()
@@ -88,7 +96,7 @@ func _build_layout() -> void:
 	header.anchor_top = 0.0
 	header.anchor_right = 1.0
 	header.anchor_bottom = 0.13
-	header.add_theme_stylebox_override("panel", _box(Color(0.56, 0.08, 0.14, 1.0), Color(0.98, 0.84, 0.86), 0, 2, 12, 4))
+	header.add_theme_stylebox_override("panel", _box(Color(0.56, 0.08, 0.14, 0.92), Color(0.98, 0.84, 0.86), 0, 2, 12, 4))
 	add_child(header)
 
 	var hrow := HBoxContainer.new()
@@ -141,7 +149,7 @@ func _build_layout() -> void:
 	var left_panel := PanelContainer.new()
 	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_panel.size_flags_stretch_ratio = 0.38
-	left_panel.add_theme_stylebox_override("panel", _box(Color(0.95, 0.96, 0.98, 0.98), Color(0.16, 0.18, 0.24), 10, 2, 6, 6))
+	left_panel.add_theme_stylebox_override("panel", _box(Color(0.95, 0.96, 0.98, 0.94), Color(0.16, 0.18, 0.24), 10, 2, 6, 6))
 	body.add_child(left_panel)
 
 	list_scroll = ScrollContainer.new()
@@ -157,7 +165,7 @@ func _build_layout() -> void:
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_panel.size_flags_stretch_ratio = 0.62
-	right_panel.add_theme_stylebox_override("panel", _box(Color(0.98, 0.99, 1.0, 0.99), Color(0.14, 0.16, 0.22), 12, 3, 12, 10))
+	right_panel.add_theme_stylebox_override("panel", _box(Color(0.98, 0.99, 1.0, 0.95), Color(0.14, 0.16, 0.22), 12, 3, 12, 10))
 	body.add_child(right_panel)
 
 	var rv := VBoxContainer.new()
@@ -170,7 +178,16 @@ func _build_layout() -> void:
 	rv.add_child(top_row)
 
 	var spr_box := PanelContainer.new()
-	spr_box.add_theme_stylebox_override("panel", _box(Color(0.90, 0.94, 0.98), Color(0.68, 0.76, 0.86), 10, 2, 6, 6))
+	if ResourceLoader.exists("res://assets/ui/psdk/pokedex_winsprite.png"):
+		var ssb := StyleBoxTexture.new()
+		ssb.texture = load("res://assets/ui/psdk/pokedex_winsprite.png")
+		ssb.content_margin_left = 8
+		ssb.content_margin_right = 8
+		ssb.content_margin_top = 8
+		ssb.content_margin_bottom = 8
+		spr_box.add_theme_stylebox_override("panel", ssb)
+	else:
+		spr_box.add_theme_stylebox_override("panel", _box(Color(0.90, 0.94, 0.98), Color(0.68, 0.76, 0.86), 10, 2, 6, 6))
 	top_row.add_child(spr_box)
 
 	detail_sprite = TextureRect.new()
@@ -287,6 +304,8 @@ func _rebuild_list() -> void:
 	for c in list_box.get_children():
 		c.queue_free()
 
+	var catch_ico: Texture2D = load("res://assets/ui/psdk/pokedex_catch.png") if ResourceLoader.exists("res://assets/ui/psdk/pokedex_catch.png") else null
+
 	for i in range(current_ids.size()):
 		var pid: int = current_ids[i]
 		var is_caught := caught_map.has(pid) or caught_map.has(str(pid))
@@ -300,9 +319,13 @@ func _rebuild_list() -> void:
 			btn.add_theme_font_override("font", ds_font)
 		btn.add_theme_font_size_override("font_size", 13)
 
-		var mark := "[★]" if is_caught else ("[+]" if is_seen else "[ ]")
 		var nm := str(sp.get("name", "???")) if is_seen else "?????????"
-		btn.text = "#%03d %s %s" % [pid, mark, nm]
+		if is_caught and catch_ico != null:
+			btn.icon = catch_ico
+			btn.text = "#%03d %s" % [pid, nm]
+		else:
+			var mark := "[★]" if is_caught else ("[+]" if is_seen else "[ ]")
+			btn.text = "#%03d %s %s" % [pid, mark, nm]
 
 		var bg := Color(0.18, 0.54, 0.32) if is_caught else (Color(0.28, 0.36, 0.48) if is_seen else Color(0.84, 0.86, 0.90))
 		var fg := Color(1, 1, 1) if is_seen else Color(0.36, 0.40, 0.48)
